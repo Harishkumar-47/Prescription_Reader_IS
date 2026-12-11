@@ -163,19 +163,24 @@ Open **notebooks/train_expanded_complete.ipynb** in Colab and choose a T4 GPU. T
 
 The notebook combines the original Kaggle medicine-word data with the pinned RxHandBD release, uses all eligible examples rather than a 640-image sample, and trains the full TrOCR base encoder and decoder. Mild rotation, padding, brightness and contrast changes are applied only during training. The image processor remains compatible with the existing recognizer. Validation selects the best checkpoint using the mean CER across sources; the frozen test partition never selects an epoch or a decoding setting.
 
+Training explicitly uses aligned token-wise cross-entropy. The pinned Transformers 4.57.3 encoder-decoder forward shifts decoder inputs, then can select a causal-language-model loss that shifts the target labels again. That makes loss misleading and trains skipped/repeated token sequences. Both training entry points override that loss, and a real tiny encoder-decoder regression test checks the objective and backpropagation. Corrected runs record `loss_alignment` in their settings and use a new `expanded_ocr_v3` output directory. Do not resume weights from the failed, double-shifted pilot as a corrected run. The test set was not used to diagnose this issue.
+
 The preparer checks decoded-pixel duplicates across sources, excludes conflicting labels, preserves test priority, and holds out whole verified medicine names. It also removes occurrences of those held-out names in RxHandBD, including strength-bearing and case variants. Writer independence and resized-duplicate detection remain unverified. The split deliberately differs from the upstream benchmark and from the first training run.
 
 **Common medicines:** data preparation prints train/validation/test label coverage for Dolo, Crocin, Calpol, paracetamol, cetirizine, amoxicillin, azithromycin, ibuprofen, pantoprazole and metformin. These are coverage targets, not automatically generated training labels or medical recommendations. A zero means real, correctly transcribed handwriting is still needed. A positive count means a target occurs in human-labeled text; it does not establish recognition performance or validate a medicine's composition. Adding a drug name to a CSV or rendering it with a font does not teach real doctor handwriting.
 
 The final report separates CLOSED and OPEN verified medicine-name results from seen and unseen **medical text**. RxHandBD instructions, forms and strengths must not be counted as thousands of verified medicine names. Metrics are raw OCR exact-match/CER/WER, case-insensitive, with no combined headline score. Unseen refers to this fine-tuning run, not the pretrained model's undocumented vocabulary.
 
+The notebook first runs a disposable overfit check on distinct training-only crops. It checks the loss against aligned cross-entropy and requires the model to reproduce most sampled labels through free generation. These samples provide no generalization metric. Their weights are discarded; full training starts from fresh pretrained weights. A failed probe stops the notebook before full training.
+
 Equivalent GPU commands, from an environment with `requirements-training.txt` installed:
 
 ```bash
 python scripts/prepare_expanded_training.py
-python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v2
+python scripts/probe_ocr_training.py --manifest data/expanded/run_v2/splits.json
+python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v3
 # After an interruption, use the same data, output, epochs and batch settings:
-python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v2 --resume
+python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v3 --resume
 ```
 
 Recovery checkpoints include model, optimizer, scaler, scheduler and random-generator state. If the run settings or manifest differ, resume stops rather than silently mixing experiments. `expanded_ocr_candidate.zip` contains `model/`, reports and training provenance. Keep the existing application checkpoint until the candidate has been tested on real held-out handwriting; perfect recognition is not guaranteed.

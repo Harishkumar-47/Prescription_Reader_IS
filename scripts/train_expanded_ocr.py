@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.evaluate import metrics
+from scripts.train_medicine_ocr import aligned_token_loss
 
 MODEL_ID = "microsoft/trocr-base-handwritten"
 
@@ -64,7 +65,7 @@ def selection_score(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=Path("outputs/expanded_ocr_v2"))
+    parser.add_argument("--output", type=Path, default=Path("outputs/expanded_ocr_v3"))
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--accumulation", type=int, default=8)
@@ -99,6 +100,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     processor = TrOCRProcessor.from_pretrained(MODEL_ID)
     model = VisionEncoderDecoderModel.from_pretrained(MODEL_ID).to(device)
+    model.loss_function = aligned_token_loss
     tokenizer = processor.tokenizer
     start = tokenizer.cls_token_id if tokenizer.cls_token_id is not None else tokenizer.bos_token_id
     for config in (model.config, model.generation_config):
@@ -151,6 +153,7 @@ def main():
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
     scaler = torch.amp.GradScaler("cuda")
     settings = {"model": MODEL_ID, "manifest_sha256": digest, "epochs": args.epochs,
+                "loss_alignment": "encoder_decoder_unshifted_v1",
                 "batch_size": args.batch_size, "accumulation": args.accumulation, "seed": args.seed}
     history, best, best_epoch, stale, start_epoch = [], float("inf"), None, 0, 1
     if args.resume:

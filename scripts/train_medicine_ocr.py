@@ -17,6 +17,28 @@ OUTPUT = Path("outputs/medicine_ocr")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 
 
+def aligned_token_loss(logits, labels, vocab_size=None, num_items_in_batch=None, ignore_index=-100, **kwargs):
+    """Encoder-decoder inputs are already shifted; never shift targets again.
+
+    Transformers 4.57 can route VisionEncoderDecoderModel to ForCausalLMLoss,
+    which shifts these labels a second time. Use token-wise cross-entropy at
+    the same positions, independently of the installed Transformers version.
+    """
+    import torch.nn.functional as functional
+
+    if logits.shape[:-1] != labels.shape:
+        raise ValueError("OCR logits and target tokens must have matching positions.")
+    targets = labels.to(logits.device).reshape(-1)
+    reduction = "mean" if num_items_in_batch is None else "sum"
+    loss = functional.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), targets,
+                                    ignore_index=ignore_index, reduction=reduction)
+    if num_items_in_batch is not None:
+        if num_items_in_batch <= 0:
+            raise ValueError("The target-token count must be positive.")
+        loss = loss / num_items_in_batch
+    return loss
+
+
 def read_splits(root):
     """Resolve labels within each upstream split; never use generic-name labels."""
     splits = {}
@@ -137,6 +159,7 @@ def main():
     splits = read_splits(root)
     processor = TrOCRProcessor.from_pretrained(MODEL_ID)
     model = VisionEncoderDecoderModel.from_pretrained(MODEL_ID)
+    model.loss_function = aligned_token_loss
     tokenizer = processor.tokenizer
     start_id = tokenizer.cls_token_id
     if start_id is None:

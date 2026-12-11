@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 FILES=["scripts/audit_expanded_data.py", "scripts/train_medicine_ocr.py",
        "scripts/evaluate.py", "scripts/prepare_expanded_training.py",
-       "scripts/train_expanded_ocr.py", "scripts/prepare_detector_data.py",
+       "scripts/train_expanded_ocr.py", "scripts/probe_ocr_training.py", "scripts/prepare_detector_data.py",
        "scripts/train_detector.py", "prescription/reference.py", "prescription/__init__.py"]
 
 
@@ -89,13 +89,16 @@ print('Missing names are not claimed as trained. This is label coverage, not rec
 from google.colab import drive
 try:
     drive.mount('/content/drive')
-    CHECKPOINTS=Path('/content/drive/MyDrive/PrescriptionReader/expanded_ocr_v2')
+    CHECKPOINTS=Path('/content/drive/MyDrive/PrescriptionReader/expanded_ocr_v3')
 except (ValueError,TimeoutError) as error:
     print('Drive connection failed:',error)
-    CHECKPOINTS=TRAIN_ROOT/'outputs/expanded_ocr_v2'
+    CHECKPOINTS=TRAIN_ROOT/'outputs/expanded_ocr_v3'
     print('Checkpoints will be saved in this runtime. Download the model before deleting the runtime.')
 CHECKPOINTS.parent.mkdir(parents=True,exist_ok=True)
 print('Checkpoint directory:',CHECKPOINTS)
+""")
+    cell("code", """# Verify learning and free generation on disposable training-only samples.
+run('scripts/probe_ocr_training.py','--manifest','data/expanded/run_v2/splits.json')
 """)
     cell("code", """# Train up to 10 epochs, stopping after 3 without validation improvement.
 # Re-running this cell resumes the last fully saved epoch, with optimizer/RNG state.
