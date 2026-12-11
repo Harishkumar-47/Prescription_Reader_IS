@@ -1,0 +1,2 @@
+# Optional: only needed to train/use automatic medicine-name-region detection.
+ultralytics>=8.3,<9

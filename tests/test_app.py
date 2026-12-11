@@ -1,0 +1,127 @@
+"""Exercise HTTP handlers and persistence without installing the AI stack."""
+
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+from app import Application, make_handler
+from prescription.artifacts import prepare_model
+
+
+class FakeRecognizer:
+    def predict(self, image):
+        if image != "test-image":
+            raise ValueError("Invalid image.")
+        return "Aceta", b"test-png-bytes"
+
+
+class FakeSocket:
+    def __init__(self, request):
+        self.request = io.BytesIO(request)
+        self.response = bytearray()
+
+    def makefile(self, *args, **kwargs):
+        return self.request
+
+    def sendall(self, data):
+        self.response.extend(data)
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        (self.root / "web").mkdir()
+        for name in ("index.html", "app.js", "style.css"):
+            (self.root / "web" / name).write_text(f"asset: {name}")
+        (self.root / "data").mkdir()
+        (self.root / "data/medicines.csv").write_text("medicine_name,generic_name,source\nAceta,Paracetamol,test fixture\n")
+        metric = {"examples": 1, "correct": 1, "exact_match_accuracy": 1.0, "character_error_rate": 0, "word_error_rate": 0}
+        with ZipFile(self.root / "prescription_ai_model.zip", "w") as archive:
+            for name in ("config.json", "processor_config.json", "tokenizer.json", "model.safetensors"):
+                archive.writestr(f"medicine_ocr_best/{name}", "{}")
+            archive.writestr("clean_splits.json", json.dumps({key: [{"text": "Aceta", "image": "unused.png"}] for key in ("train", "validation", "test")}))
+            archive.writestr("final_results.json", json.dumps({"before_training": metric, "after_training": metric}))
+            archive.writestr("medicine_ocr_best/training_history.json", json.dumps({"best_epoch": 1, "history": [{}]}))
+        self.app = Application(self.root, FakeRecognizer())
+
+    def request(self, method, path, payload=None, origin=None, content_type="application/json"):
+        body = json.dumps(payload).encode() if payload is not None else b""
+        headers = [f"{method} {path} HTTP/1.0", "Host: 127.0.0.1:8000", f"Content-Length: {len(body)}", f"Content-Type: {content_type}"]
+        if origin:
+            headers.append(f"Origin: {origin}")
+        socket = FakeSocket(("\r\n".join(headers) + "\r\n\r\n").encode() + body)
+        handler = make_handler(self.app)
+        handler.log_message = lambda *args: None
+        handler(socket, ("127.0.0.1", 1234), None)
+        head, data = bytes(socket.response).split(b"\r\n\r\n", 1)
+        return int(head.split()[1]), data
+
+    def test_home_and_reference_load_without_public_training_statistics(self):
+        status, data = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"index.html", data)
+        status, data = self.request("GET", "/api/state")
+        self.assertEqual(status, 200)
+        state = json.loads(data)
+        self.assertNotIn("model", state)
+        self.assertEqual(state["detection"]["mode"], "manual")
+        self.assertEqual(state["medicines"][0]["name"], "Aceta")
+
+    def test_recognize_review_and_export(self):
+        status, data = self.request("POST", "/api/recognize", {"image": "test-image"})
+        self.assertEqual(status, 200)
+        result = json.loads(data)
+        self.assertEqual(result["raw_text"], "Aceta")
+        self.assertEqual(result["medicine_name"], "Aceta")
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(result["information"]["generic_name"], "Paracetamol")
+        status, _ = self.request("POST", "/api/review", {"id": result["id"], "text": "Aceta", "confirmed": True})
+        self.assertEqual(status, 200)
+        status, data = self.request("GET", "/api/export")
+        self.assertEqual(status, 200)
+        with ZipFile(io.BytesIO(data)) as archive:
+            self.assertIn(f"images/{result['id']}.png", archive.namelist())
+            self.assertIn("Aceta", archive.read("labels.csv").decode())
+
+    def test_unreviewed_predictions_are_excluded_from_export(self):
+        self.app.action("/api/recognize", {"image": "test-image"})
+        with ZipFile(io.BytesIO(self.app.store.export())) as archive:
+            self.assertFalse(any(name.startswith("images/") for name in archive.namelist()))
+
+    def test_review_requires_confirmation_and_rejects_typed_demo(self):
+        result = self.app.action("/api/recognize", {"image": "test-image", "source": "typed_demo"})
+        for confirmed in (False, True):
+            status, _ = self.request("POST", "/api/review", {"id": result["id"], "text": "Aceta", "confirmed": confirmed})
+            self.assertEqual(status, 400)
+
+    def test_unverified_notes_do_not_change_trusted_reference(self):
+        status, _ = self.request("POST", "/api/medicines", {"name": "New medicine"})
+        self.assertEqual(status, 200)
+        self.assertIn("New medicine", self.app.store.medicines())
+        self.assertNotIn("new medicine", self.app.matcher.names)
+        self.assertFalse(any(row["name"] == "New medicine" for row in self.app.state()["medicines"]))
+
+    def test_request_validation_and_cross_origin_protection(self):
+        for payload in ([], {"name": 123}, {"name": ""}):
+            self.assertEqual(self.request("POST", "/api/medicines", payload)[0], 400)
+        self.assertEqual(self.request("POST", "/api/medicines", {"name": "Aceta"}, origin="https://example.org")[0], 403)
+        self.assertEqual(self.request("POST", "/api/medicines", {"name": "Aceta"}, content_type="text/plain")[0], 415)
+        self.assertEqual(self.request("POST", "/api/recognize", {"image": "bad-image"})[0], 400)
+        self.assertEqual(self.request("GET", "/../app.py")[0], 404)
+
+    def test_model_archive_paths_are_checked_before_extraction(self):
+        path = self.root / "bad.zip"
+        with ZipFile(path, "w") as archive:
+            archive.writestr("../outside.txt", "bad")
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            prepare_model(path, self.root / "bad-model")
+        self.assertFalse((self.root.parent / "outside.txt").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

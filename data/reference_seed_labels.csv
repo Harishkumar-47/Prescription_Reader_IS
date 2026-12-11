@@ -1,0 +1,4 @@
+MEDICINE_NAME,GENERIC_NAME,source
+Aceta,Paracetamol,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md
+Alatrol,Cetirizine Hydrochloride,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1
+Axodin,Fexofenadine Hydrochloride,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=2

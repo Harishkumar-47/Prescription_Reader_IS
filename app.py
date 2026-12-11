@@ -1,0 +1,141 @@
+"""Run the local reader with `python app.py`; no libraries needed for the UI."""
+
+import argparse
+import json
+import importlib.util
+import mimetypes
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from prescription.artifacts import prepare_model
+from prescription.detector import OptionalDetector
+from prescription.matching import MATCH_THRESHOLD, MedicineMatcher
+from prescription.pipeline import PrescriptionPipeline
+from prescription.reference import load_reference
+from prescription.recognizer import Recognizer, missing_dependencies
+from prescription.store import Store
+
+ROOT = Path(__file__).resolve().parent
+
+
+class Application:
+    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None):
+        self.root = root
+        archive = root / "prescription_ai_model.zip"
+        model_path = prepare_model(archive, root / "models/medicine_ocr_best")
+        reference = load_reference(root / "data/medicines.csv")
+        self.store = Store(root / "data/app", [])
+        self.store.import_reference(reference)
+        self.recognizer = recognizer or Recognizer(model_path)
+        self.detector = detector or OptionalDetector(root / "models/medicine_detector.pt")
+        threshold = float(os.environ.get("PRESCRIPTION_MATCH_THRESHOLD", MATCH_THRESHOLD)) if match_threshold is None else match_threshold
+        self.matcher = MedicineMatcher(reference, threshold=threshold)
+        self.pipeline = PrescriptionPipeline(self.detector, self.recognizer, self.matcher, self.store)
+
+    def state(self):
+        return {
+            "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
+            "detection": self.detector.state(),
+            "medicines": self.store.reference_entries(),
+            "records": self.store.records(),
+        }
+
+    def action(self, path, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("Expected a JSON object.")
+        if path == "/api/detect":
+            return self.pipeline.detect(payload.get("image"))
+        if path == "/api/recognize":
+            source = payload.get("source", "uploaded_image")
+            if source not in {"uploaded_image", "typed_demo"}:
+                raise ValueError("Unknown image source.")
+            return self.pipeline.read_region(payload.get("image"), source=source)
+        if path == "/api/review":
+            if payload.get("confirmed") is not True:
+                raise ValueError("Confirm that you have checked the medicine name before saving.")
+            record_id, text = payload.get("id"), payload.get("text")
+            if not isinstance(record_id, str) or not isinstance(text, str):
+                raise ValueError("Select a result and enter its reviewed label.")
+            self.store.review(record_id, text)
+            return {"saved": True}
+        if path == "/api/medicines":
+            if not isinstance(payload.get("name"), str):
+                raise ValueError("Enter a medicine name.")
+            self.store.add_medicine(payload["name"])
+            return {"saved": True}
+        raise LookupError("Endpoint not found.")
+
+
+def make_handler(application):
+    class Handler(BaseHTTPRequestHandler):
+        def respond(self, status, data, content_type="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def json_response(self, status, data):
+            self.respond(status, json.dumps(data).encode())
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/api/state":
+                return self.json_response(200, application.state())
+            if path == "/api/export":
+                return self.respond(200, application.store.export(), "application/zip")
+            asset = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}.get(path)
+            if not asset:
+                return self.json_response(404, {"error": "Page not found."})
+            content_type = mimetypes.guess_type(asset)[0] or "text/plain"
+            return self.respond(200, (application.root / "web" / asset).read_bytes(), content_type + "; charset=utf-8")
+
+        def do_POST(self):
+            # This is a loopback-only app. Reject browser requests from other sites.
+            origin = self.headers.get("Origin")
+            if origin and urlsplit(origin).netloc != self.headers.get("Host"):
+                return self.json_response(403, {"error": "Cross-origin requests are not allowed."})
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self.json_response(415, {"error": "Expected application/json."})
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 12_000_000:
+                    return self.json_response(413, {"error": "Upload an image smaller than 8 MB."})
+                payload = json.loads(self.rfile.read(length))
+                result = application.action(urlsplit(self.path).path, payload)
+                self.json_response(200, result)
+            except (ValueError, TypeError):
+                import sys
+                message = str(sys.exception())
+                self.json_response(400, {"error": message or "Invalid request."})
+            except LookupError:
+                self.json_response(404, {"error": "Endpoint not found."})
+            except RuntimeError as exc:
+                self.json_response(503, {"error": str(exc)})
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                self.json_response(500, {"error": "Recognition failed. Check the terminal for details and try another crop."})
+
+    return Handler
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Start the local prescription reader")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    application = Application()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(application))
+    print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
+    if missing_dependencies():
+        print("Interface available. Install requirements.txt to enable recognition.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
