@@ -47,6 +47,17 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 CPU inference works; CUDA is used if available. Model and processor files are extracted from `prescription_ai_model.zip` to `models/medicine_ocr_best`. Installed recognition loads checkpoint files locally without contacting Hugging Face.
 
+The interface can start without a checkpoint and shows that reading setup is needed. Recognition remains disabled until a local model is installed and the server is restarted.
+
+To install and test the expanded export alongside the original checkpoint:
+
+```bash
+.venv/bin/python scripts/prepare_model.py --archive /path/to/expanded_ocr_candidate.zip --destination models/medicine_ocr_candidate
+.venv/bin/python app.py --model-dir models/medicine_ocr_candidate
+```
+
+The installer accepts the original `medicine_ocr_best/` layout and the expanded `model/` or `best_model/` layout, including BART vocabulary/merges and safetensors shards. It validates paths and required files before an atomic replacement. Replacing an existing incomplete directory requires `--force`; use a new candidate destination to preserve the original model. Medical information remains an independent local database lookup.
+
 ## Use the reader
 
 Upload a PNG/JPEG/WebP up to 8 MB and fewer than 16 million pixels. In manual mode, select **one medicine name** by dragging or using the numeric crop fields, then click **Read selected name**. Repeat for other names to build the medicine list. If automatic detection is available, click **Find medicine regions**, inspect its boxes, and click **Read detected names**. Manual selection remains available.

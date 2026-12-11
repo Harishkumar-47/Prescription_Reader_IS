@@ -6,6 +6,8 @@ import importlib.util
 import io
 import threading
 
+from prescription.artifacts import checkpoint_ready
+
 
 def missing_dependencies():
     return [name for name in ("torch", "transformers", "PIL") if importlib.util.find_spec(name) is None]
@@ -21,6 +23,8 @@ class Recognizer:
     def predict(self, encoded_image):
         if missing_dependencies():
             raise RuntimeError("Recognition libraries are not installed. Follow the setup instructions in README.md, then restart the app.")
+        if not checkpoint_ready(self.model_path):
+            raise RuntimeError("The recognition model is not installed. Restore a local checkpoint using README.md, then restart the app.")
         if not isinstance(encoded_image, str) or len(encoded_image) > 12_000_000:
             raise ValueError("Upload an image smaller than 8 MB.")
         try:
@@ -42,7 +46,7 @@ class Recognizer:
             raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
         with self.lock:
             if self.model is None:
-                self.processor = TrOCRProcessor.from_pretrained(str(self.model_path), local_files_only=True)
+                self.processor = TrOCRProcessor.from_pretrained(str(self.model_path), local_files_only=True, use_fast=False)
                 self.model = VisionEncoderDecoderModel.from_pretrained(str(self.model_path), local_files_only=True)
                 self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
                 self.model.to(self.device).eval()

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from prescription.artifacts import prepare_model
+from prescription.artifacts import checkpoint_ready, prepare_model
 from prescription.detector import OptionalDetector
 from prescription.matching import MATCH_THRESHOLD, MedicineMatcher
 from prescription.pipeline import PrescriptionPipeline
@@ -21,10 +21,13 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Application:
-    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None):
+    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None, model_dir=None):
         self.root = root
         archive = root / "prescription_ai_model.zip"
-        model_path = prepare_model(archive, root / "models/medicine_ocr_best")
+        model_path = Path(model_dir) if model_dir is not None else root / "models/medicine_ocr_best"
+        if model_dir is None and archive.is_file():
+            model_path = prepare_model(archive, model_path)
+        self.model_available = recognizer is not None or checkpoint_ready(model_path)
         reference = load_reference(root / "data/medicines.csv")
         self.store = Store(root / "data/app", [])
         self.store.import_reference(reference)
@@ -36,6 +39,7 @@ class Application:
 
     def state(self):
         return {
+            "model_available": self.model_available,
             "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
             "medicines": self.store.reference_entries(),
@@ -127,8 +131,9 @@ def make_handler(application):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Start the local prescription reader")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--model-dir", type=Path, help="Use a separately installed local candidate checkpoint")
     args = parser.parse_args()
-    application = Application()
+    application = Application(model_dir=args.model_dir)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(application))
     print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
     if missing_dependencies():

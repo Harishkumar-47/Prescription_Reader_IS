@@ -48,8 +48,9 @@ function textCell(row, value) {
 
 function renderState() {
   const { missing_dependencies: missing, records, detection } = state;
-  $("detection-status").textContent = missing.length ? "Reading setup needed" : detection.mode === "manual" ? "Manual selection" : "Automatic regions available";
-  $("detection-detail").textContent = missing.length ? "Follow README.md to install the recognition libraries." : "Every medicine reading needs review.";
+  const modelMissing = state.model_available === false;
+  $("detection-status").textContent = missing.length || modelMissing ? "Reading setup needed" : detection.mode === "manual" ? "Manual selection" : "Automatic regions available";
+  $("detection-detail").textContent = missing.length ? "Follow README.md to install the recognition libraries." : modelMissing ? "Install a local recognition checkpoint using README.md." : "Every medicine reading needs review.";
   $("detection-note").textContent = detection.message;
   $("history-count").textContent = records.length;
   const reviewed = records.filter((record) => record.corrected !== null).length;
@@ -204,10 +205,11 @@ for (const field of ["crop-x", "crop-y", "crop-w", "crop-h"]) $(field).addEventL
 
 function setBusy(value) {
   busy = value;
-  $("recognize-button").disabled = value || !sourceImage;
+  const readerUnavailable = state?.model_available === false || state?.missing_dependencies.length > 0;
+  $("recognize-button").disabled = value || !sourceImage || readerUnavailable;
   $("recognize-button").textContent = value ? "Working…" : "Read selected name";
   $("detect-button").disabled = value || !sourceImage || state?.detection.mode !== "automatic_available";
-  $("read-all-button").disabled = value || detectedRegions.length === 0;
+  $("read-all-button").disabled = value || detectedRegions.length === 0 || readerUnavailable;
   for (const id of ["save-review", "review-text", "confirm-review"]) $(id).disabled = value || imageSource === "typed_demo";
   for (const id of ["sample-button", "change-image", "reset-crop", "crop-x", "crop-y", "crop-w", "crop-h"]) $(id).disabled = value;
 }
