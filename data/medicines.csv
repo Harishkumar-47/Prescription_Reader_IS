@@ -1,10 +1,10 @@
 medicine_name,generic_name,ingredients,uses,dosage,precautions,source
-Ace,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Aceta,Paracetamol,,,,,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md
-Alatrol,Cetirizine Hydrochloride,,,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1
+Ace,Paracetamol,,Relief of pain and fever.,,,https://www.squarepharma.com.bd/product-details.php?pid=147 | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Aceta,Paracetamol,,Relief of pain and fever.,,,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Alatrol,Cetirizine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1 | https://www.nhs.uk/medicines/cetirizine/about-cetirizine/
 Amodis,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Atrizin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Axodin,Fexofenadine Hydrochloride,,,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=2
+Axodin,Fexofenadine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=2 | https://www.nhs.uk/medicines/fexofenadine/about-fexofenadine/
 Az,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Azithrocin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Azyth,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
@@ -53,7 +53,7 @@ Monas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montair,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montene,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montex,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Napa,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Napa,Paracetamol,,Relief of pain and fever.,,,https://medex.com.bd/brands/10452/napa-500-mg-tablet/en | https://www.nhs.uk/medicines/paracetamol-for-adults/
 Napa Extend,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Nexcap,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Nexum,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
@@ -77,3 +77,4 @@ Tridosil,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Trilock,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Vifas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Zithrin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Paracetamol,Paracetamol,,Relief of pain and fever.,,,https://www.nhs.uk/medicines/paracetamol-for-adults/

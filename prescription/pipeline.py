@@ -22,5 +22,7 @@ class PrescriptionPipeline:
             "information_message": "no information available" if information is None else None,
             "review_required": True,
         }
+        if source == "handwriting_demo":
+            return {"id": None, **result}
         record_id = self.store.record_prediction(raw_text, png, source, result=result)
         return {"id": record_id, **result}

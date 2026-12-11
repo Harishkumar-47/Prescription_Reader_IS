@@ -93,6 +93,13 @@ class AppTests(unittest.TestCase):
         with ZipFile(io.BytesIO(self.app.store.export())) as archive:
             self.assertFalse(any(name.startswith("images/") for name in archive.namelist()))
 
+    def test_handwriting_demo_runs_recognition_without_adding_history(self):
+        before = self.app.store.records()
+        result = self.app.action("/api/recognize", {"image": "test-image", "source": "handwriting_demo"})
+        self.assertEqual(result["medicine_name"], "Aceta")
+        self.assertIsNone(result["id"])
+        self.assertEqual(self.app.store.records(), before)
+
     def test_review_requires_confirmation_and_rejects_typed_demo(self):
         result = self.app.action("/api/recognize", {"image": "test-image", "source": "typed_demo"})
         for confirmed in (False, True):
@@ -125,3 +132,21 @@ class AppTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_real_demo_assets_have_local_reference_entries(tmp_path):
+    import base64
+    from PIL import Image
+    from prescription.reference import load_reference
+    from prescription.store import Store
+    root = Path(__file__).resolve().parents[1]
+    store = Store(tmp_path, [])
+    store.import_reference(load_reference(root / "data/medicines.csv"))
+    examples = json.loads((root / "web/handwriting.json").read_text())
+    assert len(examples) == 4
+    for example in examples:
+        with Image.open(io.BytesIO(base64.b64decode(example["data"], validate=True))) as image:
+            assert image.size == (128, 128)
+            image.verify()
+        info = store.lookup_information(example["name"])
+        assert info["generic_name"] and info["uses"] and info["information_source"]

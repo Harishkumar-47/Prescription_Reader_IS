@@ -99,3 +99,11 @@ assert.equal(elements.get("detection-status").textContent,"Reading setup needed"
 vm.runInContext(`state.model_available = true; state.missing_dependencies = ['torch']; renderState();`,context);
 assert.equal(elements.get("recognize-button").disabled,true);
 console.log("Frontend smoke checks passed: manual mode, cancellation, uncertainty, database information, detected crops, and multi-region reading.");
+
+recognitionCalls = 0;
+vm.runInContext("readings=[]; imageSource='handwriting_demo'; sampleLabel='Ace';",context);
+await vm.runInContext("readSelection()",context);
+assert(elements.get("medicine-results").textContent.includes("Unreadable"));
+assert(elements.get("medicine-results").textContent.includes("Dataset label · Ace"));
+assert.equal(elements.get("review-text").value, "");
+assert.equal(elements.get("save-review").disabled, true);

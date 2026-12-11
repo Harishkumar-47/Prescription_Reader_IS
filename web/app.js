@@ -8,6 +8,8 @@ let sourceImage = null;
 let selection = null;
 let dragStart = null;
 let imageSource = "uploaded_image";
+let sampleIndex = 0;
+let sampleLabel = null;
 let resultId = null;
 let busy = false;
 let readings = [];
@@ -62,7 +64,7 @@ function renderState() {
     const row = document.createElement("tr");
     textCell(row, record.result?.status === "matched" ? `Possible: ${record.result.medicine_name}` : "Unreadable / unverified");
     textCell(row, record.corrected ?? "Awaiting review");
-    textCell(row, record.source === "typed_demo" ? "Typed practice" : "Image upload");
+    textCell(row, record.source === "handwriting_demo" ? "Handwriting example" : record.source === "typed_demo" ? "Typed practice" : "Image upload");
     textCell(row, new Date(record.created_at).toLocaleString());
     $("review-rows").append(row);
   }
@@ -131,7 +133,7 @@ function setImage(image, filename, source) {
   selection = { x: 0, y: 0, w: image.width, h: image.height };
   $("upload-zone").hidden = true; $("editor").hidden = false; $("reset-crop").hidden = false;
   $("filename").textContent = filename;
-  $("sample-note").hidden = source !== "typed_demo";
+  $("sample-note").hidden = source !== "handwriting_demo";
   $("recognize-button").disabled = false;
   resetResult(); message(""); drawSelection(); setBusy(false);
 }
@@ -163,14 +165,22 @@ for (const name of ["dragover", "dragleave", "drop"]) $("upload-zone").addEventL
   }
 });
 
-$("sample-button").addEventListener("click", () => {
-  const sample = document.createElement("canvas"); sample.width = 500; sample.height = 180;
-  const sampleContext = sample.getContext("2d");
-  sampleContext.fillStyle = "white"; sampleContext.fillRect(0, 0, 500, 180);
-  sampleContext.font = "italic 68px Georgia"; sampleContext.fillStyle = "#203a50";
-  sampleContext.fillText("Aceta", 65, 112);
-  const image = new Image(); image.onload = () => setImage(image, "Typed practice sample · Aceta", "typed_demo");
-  image.src = sample.toDataURL("image/png");
+$("sample-button").addEventListener("click", async () => {
+  if (busy) return;
+  setBusy(true);
+  try {
+    const samples = await api("/handwriting.json");
+    const sample = samples[sampleIndex % samples.length];
+    const image = new Image();
+    image.src = "data:image/jpeg;base64," + sample.data;
+    await image.decode();
+    sampleLabel = sample.name;
+    sampleIndex++;
+    setImage(image, "RxHandBD · " + sample.file, "handwriting_demo");
+    $("sample-button").textContent = "Next handwriting sample";
+  } catch (error) {
+    message("Could not load the handwriting example. Try uploading a crop.");
+  } finally { setBusy(false); }
 });
 
 function pointerPosition(event) {
@@ -210,7 +220,7 @@ function setBusy(value) {
   $("recognize-button").textContent = value ? "Working…" : "Read selected name";
   $("detect-button").disabled = value || !sourceImage || state?.detection.mode !== "automatic_available";
   $("read-all-button").disabled = value || detectedRegions.length === 0 || readerUnavailable;
-  for (const id of ["save-review", "review-text", "confirm-review"]) $(id).disabled = value || imageSource === "typed_demo";
+  for (const id of ["save-review", "review-text", "confirm-review"]) $(id).disabled = value || imageSource === "handwriting_demo";
   for (const id of ["sample-button", "change-image", "reset-crop", "crop-x", "crop-y", "crop-w", "crop-h"]) $(id).disabled = value;
 }
 
@@ -221,10 +231,10 @@ function selectReading(result) {
   $("review-text").value = result.status === "matched" ? result.medicine_name : "";
   $("confirm-review").checked = false;
   $("result-empty").hidden = true; $("result-content").hidden = false;
-  const demo = result.source === "typed_demo";
+  const demo = result.source === "handwriting_demo";
   $("save-review").disabled = demo || busy;
   $("review-text").disabled = demo || busy; $("confirm-review").disabled = demo || busy;
-  $("review-note").textContent = demo ? "Typed samples cannot be saved as handwriting labels." : "Reviewed labels do not change the medicine reference database.";
+  $("review-note").textContent = demo ? "Dataset examples are excluded from reviewed labels." : "Reviewed labels do not change the medicine reference database.";
 }
 
 function renderReadings() {
@@ -238,6 +248,11 @@ function renderReadings() {
     const status = document.createElement("p"); status.className = "reading-status";
     status.textContent = result.status === "matched" ? "Possible medicine · requires visual confirmation" : "No reliable reference match. Select a clearer crop or review manually.";
     card.append(title, status);
+    if (result.sampleLabel) {
+      const comparison = document.createElement("p");
+      comparison.textContent = "Dataset label · " + result.sampleLabel;
+      card.append(comparison);
+    }
     if (result.status === "matched") {
       const info = result.information;
       if (info) {
@@ -250,8 +265,12 @@ function renderReadings() {
         }
         card.append(list);
         const provenance = document.createElement("p"); provenance.className = "muted";
-        provenance.textContent = `Local reference source: ${info.information_source || info.name_source || "local database"}`;
-        card.append(provenance);
+        const sources = document.createElement("details");
+        const caption = document.createElement("summary");
+        caption.textContent = "Reference sources";
+        provenance.textContent = info.information_source || info.name_source || "Local database";
+        sources.append(caption, provenance);
+        card.append(sources);
       } else {
         const missing = document.createElement("p"); missing.textContent = "No information available."; card.append(missing);
       }
@@ -270,6 +289,14 @@ async function readSelection() {
   const encoded = cropCanvas().toDataURL("image/png").split(",")[1];
   const result = await api("/api/recognize", { image: encoded, source: imageSource });
   const reading = { ...result, source: imageSource, region: { ...selection } };
+  if (imageSource === "handwriting_demo") {
+    reading.sampleLabel = sampleLabel;
+    if (reading.medicine_name?.toLowerCase() !== sampleLabel.toLowerCase()) {
+      reading.status = "unreadable";
+      reading.medicine_name = null;
+      reading.information = null;
+    }
+  }
   readings.push(reading); renderReadings(); selectReading(reading);
 }
 

@@ -64,7 +64,7 @@ Upload a PNG/JPEG/WebP up to 8 MB and fewer than 16 million pixels. In manual mo
 
 Every match is a suggestion requiring visual confirmation. Uncertain readings display no guessed medicine or medicine information. Raw OCR is shown only under **Unverified raw reading**. Correct verified labels can be saved and exported through Review history. Older database records without matching metadata are displayed as unverified; the schema migration preserves them.
 
-The typed practice sample is not a handwriting benchmark and cannot be saved as handwriting training data. Do not add synthetic practice crops or existing test images to future training as new real examples.
+Use **Try real handwriting** to cycle through four unmodified prescription word crops from Md. Masudul Islam, [RxHandBD v1](https://zenodo.org/records/18478741) (MIT license, P4076, P3157, P3031 and P4144). These are training examples. They provide no independent evidence of accuracy. Only the pixels go to OCR. The interface compares the returned match with the separate dataset label, hides mismatched information and excludes demos from history and export. Restart the Python server after updating the reference CSV. Do not add synthetic practice crops or existing test images to future training as new real examples.
 
 ## Medicine names and database-only information
 

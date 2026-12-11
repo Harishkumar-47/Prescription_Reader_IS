@@ -14,3 +14,14 @@
 th{font-size:12px}
 
 .reader-grid{margin-top:24px}.region-list{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.medicine-reading{padding:20px 24px;border-top:1px solid var(--line);overflow-wrap:anywhere}.medicine-reading h3{font-family:Georgia,serif;font-size:27px;font-weight:400;margin:0 0 10px}.medicine-reading.uncertain{background:#fff8eb}.reading-status{font-size:14px;line-height:1.6;color:var(--muted)}.medicine-reading dl{font-size:14px;line-height:1.7}.medicine-reading dt{font-weight:600}.medicine-reading dd{margin:0 0 12px}.medicine-reading details{margin:16px 0}.medicine-reading details p{font-size:14px}
+
+.reader-grid > * {min-width:0}
+.medicine-reading dl {background:var(--mint);padding:16px;border-radius:10px}
+.medicine-reading dd:last-child {margin-bottom:0}
+.medicine-reading summary {cursor:pointer;color:var(--teal-dark)}
+.medicine-reading .muted {overflow-wrap:anywhere}
+.canvas-wrap canvas {max-height:480px;width:auto;max-width:100%;margin:auto}
+@media(min-width:760px) and (max-width:1050px) {
+  .reader-grid {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .reader-grid .card-heading {flex-wrap:wrap;gap:8px}
+}

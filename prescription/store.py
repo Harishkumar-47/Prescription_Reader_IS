@@ -97,8 +97,8 @@ class Store:
             raise ValueError("Enter the reviewed medicine name (up to 120 characters).")
         with self.connect() as db:
             record = db.execute("SELECT source FROM predictions WHERE id=?", (record_id,)).fetchone()
-            if record and record[0] == "typed_demo":
-                raise ValueError("Typed practice samples are excluded from training-label collection.")
+            if record and record[0] in {"typed_demo", "handwriting_demo"}:
+                raise ValueError("Practice samples are excluded from training-label collection.")
             changed = db.execute("UPDATE predictions SET corrected=? WHERE id=?", (corrected, record_id)).rowcount
             if not changed:
                 raise ValueError("This recognition result could not be found. Read the crop again.")

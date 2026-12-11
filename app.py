@@ -53,7 +53,7 @@ class Application:
             return self.pipeline.detect(payload.get("image"))
         if path == "/api/recognize":
             source = payload.get("source", "uploaded_image")
-            if source not in {"uploaded_image", "typed_demo"}:
+            if source not in {"uploaded_image", "typed_demo", "handwriting_demo"}:
                 raise ValueError("Unknown image source.")
             return self.pipeline.read_region(payload.get("image"), source=source)
         if path == "/api/review":
@@ -92,7 +92,7 @@ def make_handler(application):
                 return self.json_response(200, application.state())
             if path == "/api/export":
                 return self.respond(200, application.store.export(), "application/zip")
-            asset = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}.get(path)
+            asset = {"/": "index.html", "/handwriting.json": "handwriting.json", "/app.js": "app.js", "/style.css": "style.css"}.get(path)
             if not asset:
                 return self.json_response(404, {"error": "Page not found."})
             content_type = mimetypes.guess_type(asset)[0] or "text/plain"
