@@ -144,6 +144,46 @@ Run the retrained checkpoint on images:
 
 Image manifests need accessible image paths. Restore or rewrite Colab-only paths before local inference. Match and lookup never run in OCR evaluation, so a name dictionary cannot inflate unseen-name OCR results.
 
+## Complete expanded training in Colab
+
+The uploaded `dot/Prescription_Reader_V4_Crop_Review.ipynb` is a small experiment: on GPU it uses 640 training crops, freezes the encoder and runs two epochs. It is not the full expanded training run. The deployed checkpoint is still the first model in `prescription_ai_model.zip`; adding scripts does not replace or retrain it.
+
+Open **notebooks/train_expanded_complete.ipynb** in Colab and choose a T4 GPU. This self-contained notebook restores the actual project scripts, installs an isolated training environment, prepares real data, saves checkpoints to Drive, resumes interrupted runs, evaluates, and exports a candidate model. There is no need to upload a `.pyc` or recover old notebook variables. Google sign-in and Drive authorization must be completed by the user.
+
+The notebook combines the original Kaggle medicine-word data with the pinned RxHandBD release, uses all eligible examples rather than a 640-image sample, and trains the full TrOCR base encoder and decoder. Mild rotation, padding, brightness and contrast changes are applied only during training. The image processor remains compatible with the existing recognizer. Validation selects the best checkpoint using the mean CER across sources; the frozen test partition never selects an epoch or a decoding setting.
+
+The preparer checks decoded-pixel duplicates across sources, excludes conflicting labels, preserves test priority, and holds out whole verified medicine names. It also removes occurrences of those held-out names in RxHandBD, including strength-bearing and case variants. Writer independence and resized-duplicate detection remain unverified. The split deliberately differs from the upstream benchmark and from the first training run.
+
+**Common medicines:** data preparation prints train/validation/test label coverage for Dolo, Crocin, Calpol, paracetamol, cetirizine, amoxicillin, azithromycin, ibuprofen, pantoprazole and metformin. These are coverage targets, not automatically generated training labels or medical recommendations. A zero means real, correctly transcribed handwriting is still needed. A positive count means a target occurs in human-labeled text; it does not establish recognition performance or validate a medicine's composition. Adding a drug name to a CSV or rendering it with a font does not teach real doctor handwriting.
+
+The final report separates CLOSED and OPEN verified medicine-name results from seen and unseen **medical text**. RxHandBD instructions, forms and strengths must not be counted as thousands of verified medicine names. Metrics are raw OCR exact-match/CER/WER, case-insensitive, with no combined headline score. Unseen refers to this fine-tuning run, not the pretrained model's undocumented vocabulary.
+
+Equivalent GPU commands, from an environment with `requirements-training.txt` installed:
+
+```bash
+python scripts/prepare_expanded_training.py
+python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v2
+# After an interruption, use the same data, output, epochs and batch settings:
+python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --output outputs/expanded_ocr_v2 --resume
+```
+
+Recovery checkpoints include model, optimizer, scaler, scheduler and random-generator state. If the run settings or manifest differ, resume stops rather than silently mixing experiments. `expanded_ocr_candidate.zip` contains `model/`, reports and training provenance. Keep the existing application checkpoint until the candidate has been tested on real held-out handwriting; perfect recognition is not guaranteed.
+
+For the **separate detector**, the optional notebook cells download the [200-page Mendeley v2 dataset](https://data.mendeley.com/datasets/k62rfd23kz/2), validate class-0 medicine boxes, reject conflicting annotations, and split whole pages before training the existing YOLO entry point. Box coordinates are not transcriptions, so these pages do not silently become TrOCR supervision.
+
+```bash
+python scripts/prepare_detector_data.py
+python scripts/train_detector.py --data data/expanded/detector_v2/data.yaml --output models/medicine_detector.pt
+```
+
+Regenerate the self-contained notebook after changing its source scripts:
+
+```bash
+.venv/bin/python scripts/build_training_notebook.py
+```
+
+Dataset downloads and GPU training require internet access and a CUDA runtime. Local unit tests validate preparation, splitting and training helpers; they do not establish a newly trained model's accuracy.
+
 ## Tests and files
 
 ```bash
