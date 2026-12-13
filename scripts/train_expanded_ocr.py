@@ -73,6 +73,7 @@ def main():
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--start-from", type=Path, help="Continue from a local best_model with a fresh optimizer")
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.accumulation, args.patience) < 1:
         raise ValueError("Epochs, batch size, accumulation and patience must be positive.")
@@ -99,8 +100,9 @@ def main():
     if args.resume and not recovery.is_file():
         raise ValueError("No recovery checkpoint found. Resume needs last_state.pt.")
     output.mkdir(parents=True, exist_ok=True)
-    processor = TrOCRProcessor.from_pretrained(MODEL_ID)
-    model = VisionEncoderDecoderModel.from_pretrained(MODEL_ID).to(device)
+    initial = str(args.start_from.resolve()) if args.start_from else MODEL_ID
+    processor = TrOCRProcessor.from_pretrained(initial, use_fast=False)
+    model = VisionEncoderDecoderModel.from_pretrained(initial).to(device)
     model.loss_function = aligned_token_loss
     tokenizer = processor.tokenizer
     start = tokenizer.cls_token_id if tokenizer.cls_token_id is not None else tokenizer.bos_token_id
@@ -157,6 +159,8 @@ def main():
                 "loss_alignment": "encoder_decoder_unshifted_v1",
                 "batch_size": args.batch_size, "accumulation": args.accumulation, "seed": args.seed}
     history, best, best_epoch, stale, start_epoch = [], float("inf"), None, 0, 1
+    if args.start_from:
+        settings["initial_checkpoint"] = initial
     if args.resume:
         state = torch.load(recovery, map_location="cpu", weights_only=True)
         if state["settings"] != settings:
@@ -188,8 +192,14 @@ def main():
         return readings
 
     if not args.resume:
-        baseline = grouped_scores(evaluate("validation"), "source")
+        initial_readings = evaluate("validation")
+        baseline = grouped_scores(initial_readings, "source")
         (output / "baseline_validation.json").write_text(json.dumps(baseline, indent=2))
+        if args.start_from:
+            best, best_epoch = selection_score(baseline), 0
+            model.save_pretrained(best_dir)
+            processor.save_pretrained(best_dir)
+            (output / "best_validation_readings.json").write_text(json.dumps(initial_readings, indent=2))
     print("GPU:", torch.cuda.get_device_name(0), flush=True)
     print("Training on", len(splits["train"]), "real word images; full encoder and decoder enabled.", flush=True)
     for epoch in range(start_epoch, args.epochs+1):

@@ -193,6 +193,15 @@ python scripts/export_ocr_checkpoint.py outputs/expanded_ocr_v3
 
 The preview ZIP contains the model and validation history. Keep `last_state.pt` and the rest of the run directory on persistent storage to resume training.
 
+For an optional second training pass, use the same GPU environment and the original run directory. The [additional Kaggle handwriting](https://www.kaggle.com/datasets/mrdude20/doctor-handwriting-recognition-dataset) includes multiword labels. The importer checks pixels, filters held-out names and assigns distinct new transcriptions to validation. Keep the original image files available.
+
+```bash
+python scripts/add_kaggle_words.py outputs/expanded_ocr_v3/training_manifest.json data/expanded/extra.json
+python scripts/train_expanded_ocr.py --manifest data/expanded/extra.json --start-from outputs/expanded_ocr_v3/best_model --output outputs/extra_kaggle_v4 --epochs 2
+```
+
+Epoch zero represents the initial checkpoint. Validation gives each source equal weight, so review the small additional validation group alongside both larger groups. The existing test set measures the original sources only.
+
 For the **separate detector**, the optional notebook cells download the [200-page Mendeley v2 dataset](https://data.mendeley.com/datasets/k62rfd23kz/2), validate class-0 medicine boxes, reject conflicting annotations, and split whole pages before training the existing YOLO entry point. Box coordinates are not transcriptions, so these pages do not silently become TrOCR supervision.
 
 ```bash

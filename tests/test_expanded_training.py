@@ -89,6 +89,25 @@ def test_common_medicine_coverage_reports_missing_without_inventing(tmp_path):
     assert not contains_name("Dolonex",{"dolo"})
 
 
+def test_extra_kaggle_words_keep_existing_test_and_exclude_held_names(tmp_path):
+    from scripts.add_kaggle_words import extend
+
+    table = ["filename,label"]
+    for i, label in enumerate(["Fixal 10", "Nims", "Breeky", "nims", "Other"]):
+        Image.new("RGB", (24, 12), (i, 20, 30)).save(tmp_path / f"{i}.jpg", quality=100)
+        table.append(f"{i}.jpg,{label}")
+    (tmp_path / "labels.csv").write_text("\n".join(table))
+    test = dict(text="Fixal", medicine_name="Fixal", pixel_sha256="original",
+                evaluation_group="open_vocabulary_medicines")
+    splits = {"train": [], "validation": [], "test": [test]}
+    extended = extend(splits, tmp_path)
+    assert extended["test"] == [test]
+    assert not splits["train"]
+    train, validation = [{r["text"].lower() for r in extended[key]} for key in ("train", "validation")]
+    assert train and validation and train.isdisjoint(validation)
+    assert "fixal 10" not in train | validation
+
+
 def test_invalid_splits_and_training_manifest(tmp_path):
     with pytest.raises(ValueError,match="Fractions"):
         make_splits([],open_fraction=0)
