@@ -12,6 +12,29 @@ from scripts.prepare_expanded_training import clean_rows, common_coverage, conta
 from scripts.prepare_detector_data import prepare, validate_boxes
 from scripts.train_expanded_ocr import accumulation_window, grouped_scores, selection_score, validate_manifest, optimizer_groups
 from scripts.build_training_notebook import build, FILES, ROOT
+from scripts.export_ocr_checkpoint import export_checkpoint
+from prescription.artifacts import prepare_model
+
+
+def test_export_validation_checkpoint_without_test_results(tmp_path):
+    checkpoint = tmp_path / "best_model"
+    checkpoint.mkdir()
+    for name in ("config.json", "preprocessor_config.json", "tokenizer.json", "model.safetensors"):
+        (checkpoint / name).write_bytes(b"fixture")
+    for name in ("run_settings.json", "history.json"):
+        (tmp_path / name).write_text("{}")
+    preview = export_checkpoint(tmp_path)
+    with ZipFile(preview) as bundle:
+        assert not json.loads(bundle.read("export_status.json"))["held_out_evaluation_included"]
+        assert "results.json" not in bundle.namelist()
+    assert prepare_model(preview, tmp_path / "installed").is_dir()
+    with pytest.raises(ValueError, match="Required reports"):
+        export_checkpoint(tmp_path, evaluated=True)
+    for name in ("results.json", "training_manifest.json", "test_predictions.csv"):
+        (tmp_path / name).write_text("fixture")
+    with ZipFile(export_checkpoint(tmp_path, evaluated=True)) as bundle:
+        assert json.loads(bundle.read("export_status.json"))["held_out_evaluation_included"]
+        assert "results.json" in bundle.namelist()
 
 
 def word(tmp_path, index, text, split="train", source="original_kaggle", medicine=True):

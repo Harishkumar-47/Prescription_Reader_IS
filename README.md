@@ -185,6 +185,14 @@ python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json
 
 Recovery checkpoints include model, optimizer, scaler, scheduler and random-generator state. If the run settings or manifest differ, resume stops rather than silently mixing experiments. `expanded_ocr_candidate.zip` contains `model/`, reports and training provenance. Keep the existing application checkpoint until the candidate has been tested on real held-out handwriting; perfect recognition is not guaranteed.
 
+If training stops after a checkpoint was saved, run the notebook's download cell while the runtime still has its files. It can export a validation preview before held-out evaluation finishes. You can also package a saved run from a CPU terminal:
+
+```bash
+python scripts/export_ocr_checkpoint.py outputs/expanded_ocr_v3
+```
+
+The preview ZIP contains the model and validation history. Keep `last_state.pt` and the rest of the run directory on persistent storage to resume training.
+
 For the **separate detector**, the optional notebook cells download the [200-page Mendeley v2 dataset](https://data.mendeley.com/datasets/k62rfd23kz/2), validate class-0 medicine boxes, reject conflicting annotations, and split whole pages before training the existing YOLO entry point. Box coordinates are not transcriptions, so these pages do not silently become TrOCR supervision.
 
 ```bash

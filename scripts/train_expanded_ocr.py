@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.evaluate import metrics
+from scripts.export_ocr_checkpoint import export_checkpoint
 from scripts.train_medicine_ocr import aligned_token_loss
 
 MODEL_ID = "microsoft/trocr-base-handwritten"
@@ -253,12 +254,7 @@ def main():
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(readings)
-    export = output / "export"
-    export.mkdir(exist_ok=True)
-    shutil.copytree(best_dir, export / "model", dirs_exist_ok=True)
-    for name in ["results.json", "run_settings.json", "history.json", "test_predictions.csv", "training_manifest.json"]:
-        shutil.copyfile(output / name, export / name)
-    archive = shutil.make_archive(str(output / "expanded_ocr_candidate"), "zip", export)
+    archive = export_checkpoint(output, evaluated=True)
     print(json.dumps(report, indent=2))
     print("Candidate model archive:", archive, flush=True)
     print("The local website has NOT been changed. Compare the candidate on real held-out handwriting before deployment.")

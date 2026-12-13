@@ -9,7 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 FILES=["scripts/audit_expanded_data.py", "scripts/train_medicine_ocr.py",
        "scripts/evaluate.py", "scripts/prepare_expanded_training.py",
        "scripts/train_expanded_ocr.py", "scripts/probe_ocr_training.py", "scripts/prepare_detector_data.py",
-       "scripts/train_detector.py", "prescription/reference.py", "prescription/__init__.py"]
+       "scripts/train_detector.py", "scripts/export_ocr_checkpoint.py",
+       "prescription/artifacts.py", "prescription/reference.py", "prescription/__init__.py"]
 
 
 def build():
@@ -118,11 +119,15 @@ run('-m','pip','install','ultralytics>=8.3,<9')
 run('scripts/train_detector.py','--data','data/expanded/detector_v2/data.yaml',
     '--output',CHECKPOINTS/'medicine_detector.pt','--epochs','50','--device','0')
 """)
-    cell("code", """# Download only after OCR training completed successfully.
+    cell("code", """# Download the evaluated candidate or back up the best saved validation checkpoint.
 from google.colab import files
 archive=CHECKPOINTS/'expanded_ocr_candidate.zip'
-assert archive.is_file(), 'OCR training has not finished. Check the training cell.'
-print((CHECKPOINTS/'results.json').read_text())
+if archive.is_file():
+    print((CHECKPOINTS/'results.json').read_text())
+else:
+    run('scripts/export_ocr_checkpoint.py', CHECKPOINTS)
+    archive=CHECKPOINTS/'expanded_ocr_validation_preview.zip'
+    print('Validation preview. Held-out test results are pending.')
 files.download(str(archive))
 if (CHECKPOINTS/'medicine_detector.pt').is_file():
     files.download(str(CHECKPOINTS/'medicine_detector.pt'))
