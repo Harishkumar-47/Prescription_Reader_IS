@@ -1,6 +1,7 @@
 """Stage 3: conservative fuzzy lookup with explicit abstention."""
 
 import math
+import re
 from prescription.reference import normalize_name
 
 MATCH_THRESHOLD = 90.0  # RapidFuzz full-string similarity, 0–100; not an OCR probability.
@@ -37,6 +38,8 @@ class MedicineMatcher:
         if not choices or choices[0][1] < self.threshold:
             return {**result, "reason": "below_similarity_threshold"}
         best, score, _ = choices[0]
+        if re.findall(r"\d+", query) != re.findall(r"\d+", best):
+            return {**result, "reason": "different_digits"}
         if len(choices) > 1 and score - choices[1][1] < self.margin:
             return {**result, "reason": "ambiguous_reference_match"}
         if len(best) <= SHORT_NAME_LENGTH:

@@ -53,3 +53,9 @@ def test_bundled_reference_contains_required_brands_and_generic_names():
     assert matcher.match("Ketotabf")["medicine_name"] == "Ketotab"
     assert matcher.match("Atrizine")["medicine_name"] == "Atrizin"
     assert matcher.match("paracetamol")["medicine_name"] == "Paracetamol"
+def test_fuzzy_matching_does_not_change_or_supply_strength_digits():
+    matcher = MedicineMatcher([{"medicine_name": "Paracetamol 650"}])
+    assert matcher.match("Paracetamol 550")["status"] == "unreadable"
+    assert matcher.match("Paracetamol")["status"] == "unreadable"
+    assert matcher.match("Paracetamo1 650")["status"] == "unreadable"
+    assert matcher.match("Paracetmol 650")["medicine_name"] == "Paracetamol 650"

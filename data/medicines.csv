@@ -32,7 +32,7 @@ Fenadin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Fexo,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Fexofast,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Filmet,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Fixal,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Fixal,Fexofenadine Hydrochloride,,Relief of allergic rhinitis symptoms and hives.,,,https://www.opsonin-pharma.com/uploads/pdf/pdf_1759821013.pdf
 Flamyd,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Flexibac,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Flexilax,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
@@ -78,3 +78,6 @@ Trilock,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Vifas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Zithrin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Paracetamol,Paracetamol,,Relief of pain and fever.,,,https://www.nhs.uk/medicines/paracetamol-for-adults/
+Dolo 650,Paracetamol,,Relief of pain and fever.,,,https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5 | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Crocin,Paracetamol,,Relief of pain and fever.,,,https://www.crocin.com/content/dam/cf-consumer-healthcare/panadol/en_in/adult/productshots/pdfs/Crocin-650-mg-Product-Info.pdf
+Calpol,Paracetamol,,Relief of pain and fever.,,,https://india-pharma.gsk.com/media/3g4mchgd/calpol-tablets-oral-suspension-and-paediatric-drops.pdf
