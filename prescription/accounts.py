@@ -1,0 +1,127 @@
+"""Local accounts. Store only opt-in text records and hashed session tokens."""
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+import time
+
+
+
+DDL = """
+CREATE TABLE IF NOT EXISTS patient(id INTEGER PRIMARY KEY, username TEXT UNIQUE, salt BLOB, verifier BLOB, role TEXT);
+CREATE TABLE IF NOT EXISTS session(digest BLOB PRIMARY KEY, patient_id INTEGER REFERENCES patient, expires INTEGER);
+CREATE TABLE IF NOT EXISTS doctor(id INTEGER PRIMARY KEY, name TEXT, clinic TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS prescription(id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id INTEGER NOT NULL REFERENCES patient, doctor_id INTEGER REFERENCES doctor, created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS prescription_item(id INTEGER PRIMARY KEY, prescription_id INTEGER REFERENCES prescription ON DELETE CASCADE, product_id TEXT REFERENCES product, original TEXT, dose TEXT, frequency TEXT, duration TEXT, route TEXT, evidence TEXT, review_state TEXT);
+CREATE TABLE IF NOT EXISTS correction(id INTEGER PRIMARY KEY, item_id INTEGER REFERENCES prescription_item ON DELETE CASCADE, actor INTEGER REFERENCES patient, label TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+"""
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).digest()
+
+
+def text(value, limit=100):
+    if not isinstance(value,str) or not 0 < len(value.strip()) <= limit:
+        raise ValueError("Check the required text fields.")
+    return value.strip()
+
+
+def authenticate(db, action, payload):
+    username = text(payload.get("username"),48).lower()
+    password = payload.get("password")
+    if not re.fullmatch("[a-z0-9_.-]{3,48}",username) or not isinstance(password,str) or not 12<=len(password)<=256:
+        raise ValueError("Use a 3–48 character username and a 12–256 character password.")
+    row = db.execute("SELECT id,salt,verifier FROM patient WHERE username=?",(username,)).fetchone()
+    salt = row["salt"] if row else secrets.token_bytes(16)
+    hashed = hashlib.scrypt(password.encode(),salt=salt,n=32768,r=8,p=1,maxmem=67108864)
+    if action=="register":
+        if row:
+            raise ValueError("Username unavailable.")
+        uid = db.execute("INSERT INTO patient(username,salt,verifier,role) VALUES(?,?,?,'patient')",
+                         (username,salt,hashed)).lastrowid
+    elif row and hmac.compare_digest(row["verifier"],hashed):
+        uid=row["id"]
+    else:
+        raise ValueError("Invalid credentials.")
+    token=secrets.token_urlsafe(32)
+    db.execute("INSERT INTO session VALUES(?,?,?)",(token_hash(token),uid,int(time.time())+28800))
+    return token
+
+
+def account(store, token, action, payload):
+    with store.connect() as db:
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("DELETE FROM session WHERE expires<=?",(int(time.time()),))
+        key=token_hash(token)
+        if action in ("login","register","logout"):
+            db.execute("DELETE FROM session WHERE digest=?",(key,))
+            return {"cookie":"" if action=="logout" else authenticate(db,action,payload)}
+        user=db.execute("SELECT patient.id,username,role FROM session JOIN patient ON patient.id=session.patient_id WHERE digest=?",(key,)).fetchone()
+        doctors=[dict(r) for r in db.execute("SELECT id,name,clinic FROM doctor WHERE active")]
+        if action=="me":
+            return {"user":dict(user) if user else None,"doctors":doctors}
+        if not user:
+            raise PermissionError("Sign in first.")
+        uid=user["id"]
+        if action=="history":
+            records=[]
+            for row in db.execute("SELECT * FROM prescription WHERE patient_id=? ORDER BY id DESC LIMIT 100",(uid,)):
+                items=[]
+                for item in db.execute("SELECT id,evidence,review_state FROM prescription_item WHERE prescription_id=?",(row["id"],)):
+                    changes=[dict(a) for a in db.execute("SELECT label,created FROM correction WHERE item_id=? ORDER BY id",(item["id"],))]
+                    items.append(dict(id=item["id"],evidence=json.loads(item["evidence"]),changes=changes))
+                records.append(dict(row,items=items))
+            return {"records":records}
+        if action=="save":
+            items=payload.get("items")
+            if payload.get("consent") is not True or not isinstance(items,list) or not 1<=len(items)<=100:
+                raise ValueError("Choose to save 1–100 readings.")
+            doctor=payload.get("doctor") or None
+            if doctor and doctor not in [d["id"] for d in doctors]:
+                raise ValueError("Unknown doctor")
+            rid=db.execute("INSERT INTO prescription(patient_id,doctor_id) VALUES(?,?)",(uid,doctor)).lastrowid
+            for item in items:
+                evidence={k:item.get(k) for k in ("raw_text","secondary","page","box","fields","candidate","status","versions","field_review","pdf_check","dimensions","rotation","source","product_candidate")}
+                encoded=json.dumps(evidence,allow_nan=False)
+                if len(encoded)>8192 or not isinstance(evidence["fields"],dict):
+                    raise ValueError("Invalid evidence")
+                # Browser input cannot establish a verified product or professional review.
+                iid=db.execute("INSERT INTO prescription_item(prescription_id,original,dose,frequency,duration,route,evidence,review_state) VALUES(?,?,?,?,?,?,?,?)",
+                    (rid,text(item.get("raw_text") or "[unreadable]",1024),
+                     *(json.dumps(evidence["fields"].get(k)) for k in ("dose","frequency","duration","route")),encoded,"review required")).lastrowid
+                if item.get("correction"):
+                    correct(db,uid,iid,item["correction"])
+            return {"saved":rid}
+        if action=="delete":
+            if not db.execute("DELETE FROM prescription WHERE id=? AND patient_id=?",(payload["id"],uid)).rowcount:
+                raise PermissionError("Record unavailable.")
+            return {"deleted":True}
+        if action=="correct":
+            correct(db,uid,payload["id"],payload["label"])
+            return {"saved":True}
+        if user["role"]!="admin":
+            raise PermissionError("Admin access required.")
+        if action=="doctor":
+            if payload.get("id"):
+                db.execute("UPDATE doctor SET name=?,clinic=?,active=? WHERE id=?",
+                           (text(payload["name"]),text(payload["clinic"]),int(payload.get("active") is True),payload["id"]))
+            else:
+                db.execute("INSERT INTO doctor(name,clinic) VALUES(?,?)",(text(payload["name"]),text(payload["clinic"])))
+        elif action=="toggle":
+            if payload["kind"] not in ("product","source"):
+                raise ValueError("Invalid record.")
+            db.execute("UPDATE "+payload["kind"]+" SET enabled=? WHERE id=?",(int(payload["enabled"] is True),payload["id"]))
+        elif action!="admin":
+            raise LookupError
+        return {table:[dict(r) for r in db.execute(f"SELECT id,enabled FROM {table}")] for table in ("source","product")}
+
+
+def correct(db,uid,iid,label):
+    if not db.execute("SELECT 1 FROM prescription_item i JOIN prescription p ON p.id=i.prescription_id WHERE i.id=? AND p.patient_id=?",(iid,uid)).fetchone():
+        raise PermissionError("Record unavailable.")
+    db.execute("INSERT INTO correction(item_id,actor,label) VALUES(?,?,?)",(iid,uid,text(label)))
+    db.execute("UPDATE prescription_item SET review_state='user confirmed', product_id=NULL WHERE id=?",(iid,))

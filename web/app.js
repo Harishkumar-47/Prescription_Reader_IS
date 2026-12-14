@@ -1,353 +1,281 @@
 "use strict";
-
-const $ = (id) => document.getElementById(id);
-const canvas = $("image-canvas");
-const ctx = canvas.getContext("2d");
-let state = null;
-let sourceImage = null;
-let selection = null;
-let dragStart = null;
-let imageSource = "uploaded_image";
-let sampleIndex = 0;
-let sampleLabel = null;
-let resultId = null;
-let busy = false;
-let readings = [];
-let detectedRegions = [];
-const titles = { reader: "Read an image", reviews: "Review history", medicines: "Medicine library" };
-
-function message(text, success = false) {
-  const box = $("global-message");
-  box.textContent = text;
-  box.className = `notice${success ? " success" : ""}`;
-  box.hidden = !text;
+const $=id=>document.getElementById(id);
+const msg=s=>$("message").textContent=s;
+function el(parent,tag,text="",cls=""){
+  const node=document.createElement(tag);
+  node.textContent=text; node.className=cls; parent.append(node); return node;
 }
-
-function showView(name) {
-  for (const key of Object.keys(titles)) $("view-" + key).hidden = key !== name;
-  document.querySelectorAll(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === name));
-  $("page-name").textContent = titles[name];
-  window.scrollTo({ top: 0, behavior: "smooth" });
+function button(parent,title,fn){
+  const b=el(parent,"button",title);
+  b.onclick=()=>Promise.resolve().then(fn).catch(e=>msg(e.message));
+  return b;
 }
-
-document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
-
-async function api(path, payload) {
-  const response = await fetch(path, payload === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "The request could not be completed.");
-  return data;
+function field(parent,title,type="text",value=""){
+  const f=el(el(parent,"label",title),"input"); f.type=type; f.value=value; return f;
 }
-
-function textCell(row, value) {
-  const cell = document.createElement("td");
-  cell.textContent = value;
-  row.append(cell);
-  return cell;
+async function api(path,payload,signal){
+  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(240000)]):AbortSignal.timeout(30000)};
+  if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const r=await fetch(path,options);
+  const result=await r.json();
+  if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
+  return result;
 }
-
-function renderState() {
-  const { missing_dependencies: missing, records, detection } = state;
-  const modelMissing = state.model_available === false;
-  $("detection-status").textContent = missing.length || modelMissing ? "Reading setup needed" : detection.mode === "manual" ? "Manual selection" : "Automatic regions available";
-  $("detection-detail").textContent = missing.length ? "Follow README.md to install the recognition libraries." : modelMissing ? "Install a local recognition checkpoint using README.md." : "Every medicine reading needs review.";
-  $("detection-note").textContent = detection.message;
-  $("history-count").textContent = records.length;
-  const reviewed = records.filter((record) => record.corrected !== null).length;
-  $("review-summary").textContent = `${records.length} readings · ${reviewed} reviewed labels`;
-  $("export-labels").hidden = reviewed === 0;
-  $("no-reviews").hidden = records.length !== 0;
-  $("review-rows").replaceChildren();
-  for (const record of records) {
-    const row = document.createElement("tr");
-    textCell(row, record.result?.status === "matched" ? `Possible: ${record.result.medicine_name}` : "Unreadable / unverified");
-    textCell(row, record.corrected ?? "Awaiting review");
-    textCell(row, record.source === "handwriting_demo" ? "Handwriting example" : record.source === "typed_demo" ? "Typed practice" : "Image upload");
-    textCell(row, new Date(record.created_at).toLocaleString());
-    $("review-rows").append(row);
-  }
-  renderMedicines();
-  setBusy(busy);
+const account=(name,data={})=>api("/api/account/"+name,data);
+const canvas=$("paper"),ctx=canvas.getContext("2d");
+let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
+const coords=["x","y","w","h"];
+const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
+function busy(flag){
+  for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
+  $("cancel").hidden=!flag;
 }
-
-function renderMedicines() {
-  if (!state) return;
-  const search = $("medicine-search").value.trim().toLocaleLowerCase();
-  const names = state.medicines.filter((item) => item.name.toLocaleLowerCase().includes(search));
-  $("medicine-grid").replaceChildren();
-  $("no-medicines").hidden = names.length !== 0;
-  for (const item of names) {
-    const card = document.createElement("article"); card.className = "medicine-item";
-    const name = document.createElement("h3"); name.textContent = item.name;
-    const tag = document.createElement("span"); tag.className = "tag";
-    tag.textContent = item.generic_name || "No generic-name mapping available";
-    card.append(name, tag); $("medicine-grid").append(card);
-  }
+function stop(){
+  job?.abort(); job=null;busy(false);msg("Cancelled. Completed readings are retained.");
 }
-
-async function refresh() { state = await api("/api/state"); renderState(); }
-
-function resetResult() {
-  resultId = null;
-  $("result-empty").hidden = readings.length > 0;
-  $("result-content").hidden = true;
-  $("confirm-review").checked = false;
-  $("save-review").disabled = false;
+async function work(fn){
+  job?.abort(); const ctrl=new AbortController(); job=ctrl;busy(true);
+  try{await fn(ctrl.signal)}
+  catch(e){if(!ctrl.signal.aborted)msg(e.message+" Try again or select one line.")}
+  finally{if(job===ctrl){job=null;busy(false)}}
 }
-
-function cropCanvas() {
-  const crop = document.createElement("canvas");
-  crop.width = selection.w; crop.height = selection.h;
-  const context = crop.getContext("2d");
-  context.fillStyle = "white"; context.fillRect(0, 0, crop.width, crop.height);
-  context.drawImage(sourceImage, selection.x, selection.y, selection.w, selection.h, 0, 0, crop.width, crop.height);
-  return crop;
-}
-
-function drawSelection() {
-  if (!sourceImage || !selection) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(sourceImage, 0, 0, canvas.width, canvas.height);
-  const sx = canvas.width / sourceImage.width, sy = canvas.height / sourceImage.height;
-  const { x, y, w, h } = selection;
-  ctx.fillStyle = "rgba(13, 48, 39, 0.25)";
-  ctx.fillRect(0, 0, canvas.width, y * sy);
-  ctx.fillRect(0, (y + h) * sy, canvas.width, canvas.height - (y + h) * sy);
-  ctx.fillRect(0, y * sy, x * sx, h * sy);
-  ctx.fillRect((x + w) * sx, y * sy, canvas.width - (x + w) * sx, h * sy);
-  ctx.strokeStyle = "#087e73"; ctx.lineWidth = 2;
-  ctx.strokeRect(x * sx, y * sy, w * sx, h * sy);
-  for (const [field, key] of [["crop-x", "x"], ["crop-y", "y"], ["crop-w", "w"], ["crop-h", "h"]]) $(field).value = selection[key];
-  $("crop-preview").src = cropCanvas().toDataURL("image/png");
-}
-
-function setImage(image, filename, source) {
-  sourceImage = image; imageSource = source;
-  readings = []; detectedRegions = [];
-  $("medicine-results").replaceChildren(); $("region-list").replaceChildren();
-  const scale = Math.min(1, 1000 / image.width);
-  canvas.width = Math.round(image.width * scale); canvas.height = Math.round(image.height * scale);
-  selection = { x: 0, y: 0, w: image.width, h: image.height };
-  $("upload-zone").hidden = true; $("editor").hidden = false; $("reset-crop").hidden = false;
-  $("filename").textContent = filename;
-  $("sample-note").hidden = source !== "handwriting_demo";
-  $("recognize-button").disabled = false;
-  resetResult(); message(""); drawSelection(); setBusy(false);
-}
-
-function loadFile(file) {
-  if (!file) return; // A cancelled file picker is not an error.
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return message("Choose a PNG, JPEG or WebP image.");
-  if (file.size > 8 * 1024 * 1024) return message("Choose an image smaller than 8 MB.");
-  const url = URL.createObjectURL(file);
-  const image = new Image();
-  image.onload = () => {
-    URL.revokeObjectURL(url);
-    if (image.width * image.height > 16_000_000) return message("Choose an image with fewer than 16 million pixels.");
-    setImage(image, file.name, "uploaded_image");
-  };
-  image.onerror = () => { URL.revokeObjectURL(url); message("The image could not be opened. Try another file."); };
-  image.src = url;
-}
-
-$("upload-zone").addEventListener("click", () => $("file-input").click());
-$("change-image").addEventListener("click", () => $("file-input").click());
-$("file-input").addEventListener("change", (event) => loadFile(event.target.files[0]));
-for (const name of ["dragover", "dragleave", "drop"]) $("upload-zone").addEventListener(name, (event) => {
-  event.preventDefault();
-  $("upload-zone").classList.toggle("dragging", name === "dragover");
-  if (name === "drop") {
-    if (event.dataTransfer.files.length !== 1) return message("Drop one image at a time.");
-    loadFile(event.dataTransfer.files[0]);
-  }
-});
-
-$("sample-button").addEventListener("click", async () => {
-  if (busy) return;
-  setBusy(true);
-  try {
-    const samples = await api("/handwriting.json");
-    const sample = samples[sampleIndex % samples.length];
-    const image = new Image();
-    image.src = "data:image/jpeg;base64," + sample.data;
-    await image.decode();
-    sampleLabel = sample.name;
-    sampleIndex++;
-    setImage(image, "RxHandBD · " + sample.file, "handwriting_demo");
-    $("sample-button").textContent = "Next handwriting sample";
-  } catch (error) {
-    message("Could not load the handwriting example. Try uploading a crop.");
-  } finally { setBusy(false); }
-});
-
-function pointerPosition(event) {
-  const box = canvas.getBoundingClientRect();
-  return { x: Math.max(0, Math.min(sourceImage.width - 1, Math.round((event.clientX - box.left) / box.width * sourceImage.width))),
-    y: Math.max(0, Math.min(sourceImage.height - 1, Math.round((event.clientY - box.top) / box.height * sourceImage.height))) };
-}
-canvas.addEventListener("pointerdown", (event) => {
-  if (!sourceImage || busy) return;
-  dragStart = pointerPosition(event); canvas.setPointerCapture(event.pointerId);
-});
-canvas.addEventListener("pointermove", (event) => {
-  if (!dragStart) return;
-  const point = pointerPosition(event);
-  selection = { x: Math.min(point.x, dragStart.x), y: Math.min(point.y, dragStart.y),
-    w: Math.max(1, Math.abs(point.x - dragStart.x)), h: Math.max(1, Math.abs(point.y - dragStart.y)) };
-  resetResult(); drawSelection();
-});
-for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, () => { dragStart = null; });
-$("reset-crop").addEventListener("click", () => {
-  if (!sourceImage || busy) return;
-  selection = { x: 0, y: 0, w: sourceImage.width, h: sourceImage.height }; resetResult(); drawSelection();
-});
-for (const field of ["crop-x", "crop-y", "crop-w", "crop-h"]) $(field).addEventListener("change", () => {
-  if (!sourceImage || busy) return;
-  const number = (id, fallback) => Number.isFinite($(id).valueAsNumber) ? Math.round($(id).valueAsNumber) : fallback;
-  const x = Math.max(0, Math.min(sourceImage.width - 1, number("crop-x", 0)));
-  const y = Math.max(0, Math.min(sourceImage.height - 1, number("crop-y", 0)));
-  selection = { x, y, w: Math.max(1, Math.min(sourceImage.width - x, number("crop-w", 1))), h: Math.max(1, Math.min(sourceImage.height - y, number("crop-h", 1))) };
-  resetResult(); drawSelection();
-});
-
-function setBusy(value) {
-  busy = value;
-  const readerUnavailable = state?.model_available === false || state?.missing_dependencies.length > 0;
-  $("recognize-button").disabled = value || !sourceImage || readerUnavailable;
-  $("recognize-button").textContent = value ? "Working…" : "Read selected name";
-  $("detect-button").disabled = value || !sourceImage || state?.detection.mode !== "automatic_available";
-  $("read-all-button").disabled = value || detectedRegions.length === 0 || readerUnavailable;
-  for (const id of ["save-review", "review-text", "confirm-review"]) $(id).disabled = value || imageSource === "handwriting_demo";
-  for (const id of ["sample-button", "change-image", "reset-crop", "crop-x", "crop-y", "crop-w", "crop-h"]) $(id).disabled = value;
-}
-
-function selectReading(result) {
-  resultId = result.id;
-  if (result.region && sourceImage) { selection = { ...result.region }; drawSelection(); }
-  $("active-reading").textContent = result.status === "matched" ? `Review possible match: ${result.medicine_name}` : "This reading is uncertain. Enter a name only if you can verify the image.";
-  $("review-text").value = result.status === "matched" ? result.medicine_name : "";
-  $("confirm-review").checked = false;
-  $("result-empty").hidden = true; $("result-content").hidden = false;
-  const demo = result.source === "handwriting_demo";
-  $("save-review").disabled = demo || busy;
-  $("review-text").disabled = demo || busy; $("confirm-review").disabled = demo || busy;
-  $("review-note").textContent = demo ? "Dataset examples are excluded from reviewed labels." : "Reviewed labels do not change the medicine reference database.";
-}
-
-function renderReadings() {
-  $("medicine-results").replaceChildren();
-  const labels = { generic_name: "Generic name", ingredients: "Ingredients", uses: "Uses", dosage: "Reference dosage information", precautions: "Precautions" };
-  for (const result of readings) {
-    const card = document.createElement("article");
-    card.className = `medicine-reading${result.status === "unreadable" ? " uncertain" : ""}`;
-    const title = document.createElement("h3");
-    title.textContent = result.status === "matched" ? result.medicine_name : "Unreadable — not sure";
-    const status = document.createElement("p"); status.className = "reading-status";
-    status.textContent = result.status === "matched" ? "Possible medicine · requires visual confirmation" : "No reliable reference match. Select a clearer crop or review manually.";
-    card.append(title, status);
-    if (result.sampleLabel) {
-      const comparison = document.createElement("p");
-      comparison.textContent = "Dataset label · " + result.sampleLabel;
-      card.append(comparison);
-    }
-    if (result.status === "matched") {
-      const info = result.information;
-      if (info) {
-        const list = document.createElement("dl");
-        for (const [key, label] of Object.entries(labels)) {
-          if (!info[key]) continue;
-          const term = document.createElement("dt"); term.textContent = label;
-          const value = document.createElement("dd"); value.textContent = info[key];
-          list.append(term, value);
-        }
-        card.append(list);
-        const provenance = document.createElement("p"); provenance.className = "muted";
-        const sources = document.createElement("details");
-        const caption = document.createElement("summary");
-        caption.textContent = "Reference sources";
-        provenance.textContent = info.information_source || info.name_source || "Local database";
-        sources.append(caption, provenance);
-        card.append(sources);
-      } else {
-        const missing = document.createElement("p"); missing.textContent = "No information available."; card.append(missing);
+function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
+async function load(files){
+  return work(async signal=>{
+    pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    $("detail").close();$("workspace").hidden=$("crop").hidden=true;
+    $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
+    $("files").value=$("camera").value="";
+    if(!files.length||files.length>6)throw Error("Choose one to six files.");
+    const next=[];
+    for(const file of files){
+      if(file.size>8388608)throw Error("File exceeds 8 MiB.");
+      msg("Checking file and preparing pages…");
+      const image=await new Promise((ok,no)=>{
+        const reader=new FileReader();reader.onload=()=>ok(reader.result.split(",")[1]);reader.onerror=no;reader.readAsDataURL(file);
+      });
+      const data=await api("/api/pages",{image},signal);
+      if(next.length+data.pages.length>6)throw Error("Choose at most six pages in total.");
+      for(const page of data.pages){
+        const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
+        const c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);
+        next.push({c,words:page.words,rotation:0});
       }
     }
-    const raw = document.createElement("details");
-    const summary = document.createElement("summary"); summary.textContent = "Unverified raw reading";
-    const text = document.createElement("p"); text.textContent = result.raw_text || "No text read.";
-    raw.append(summary, text); card.append(raw);
-    const review = document.createElement("button"); review.className = "text-button";
-    review.textContent = "Review this reading"; review.addEventListener("click", () => { if (!busy) selectReading(result); });
-    card.append(review); $("medicine-results").append(card);
-  }
+    signal.throwIfAborted();pages=next;
+    $("workspace").hidden=$("replace").hidden=false;$("drop").hidden=true;show(0);msg("Check page orientation before analyzing.");
+  });
 }
-
-async function readSelection() {
-  const encoded = cropCanvas().toDataURL("image/png").split(",")[1];
-  const result = await api("/api/recognize", { image: encoded, source: imageSource });
-  const reading = { ...result, source: imageSource, region: { ...selection } };
-  if (imageSource === "handwriting_demo") {
-    reading.sampleLabel = sampleLabel;
-    if (reading.medicine_name?.toLowerCase() !== sampleLabel.toLowerCase()) {
-      reading.status = "unreadable";
-      reading.medicine_name = null;
-      reading.information = null;
+$("files").onchange=$("camera").onchange=e=>load(Array.from(e.target.files));
+$("photo").onclick=()=>$("camera").click();
+$("replace").onclick=$("upload").onclick=()=>$("files").click();
+for(const event of ["dragover","dragleave","drop"])window.addEventListener(event,e=>{
+  e.preventDefault();$("drop").classList.toggle("over",event==="dragover");
+  if(event==="drop"&&location.pathname==="/")load(Array.from(e.dataTransfer.files));
+});
+window.addEventListener("paste",e=>{if(location.pathname==="/"&&e.clipboardData.files.length)load(Array.from(e.clipboardData.files))});
+$("sample").onclick=async()=>{
+  try{
+    const data=await api("/handwriting.json"),s=data[example++%data.length];
+    await load([new Blob([Uint8Array.from(atob(s.data),v=>v.charCodeAt(0))])]);
+  }catch(e){msg(e.message)}
+};
+function draw(){
+  const c=pages[index]?.c;if(!c)return;
+  canvas.width=c.width;canvas.height=c.height;ctx.drawImage(c,0,0);
+  function outline(box,color){
+    ctx.lineWidth=Math.max(2,c.width/300);ctx.strokeStyle=color;ctx.strokeRect(...coords.map(k=>box[k]));
+  }
+  for(const item of items)if(item.page===index+1)outline(item.box,item===active?"#bc4f08":"#098479");
+  if(selection)outline(selection,"#165dcc");
+}
+function show(i){
+  index=i;selection=editing=anchor=null;$("crop").hidden=true;canvas.classList.remove("edit");
+  $("page").textContent="Page "+(i+1)+" of "+pages.length;draw();
+}
+$("prev").onclick=()=>show(Math.max(0,index-1));
+$("next").onclick=()=>show(Math.min(pages.length-1,index+1));
+$("rotate").onclick=()=>{
+  const p=pages[index],c=document.createElement("canvas");c.width=p.c.height;c.height=p.c.width;
+  const g=c.getContext("2d");g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(p.c,0,0);
+  p.c=c;p.rotation=(p.rotation+90)%360;
+  p.words=p.words.map(([x,y,r,b,t])=>[1-b,x,1-y,r,t]);
+  items=items.filter(a=>a.page!==index+1);show(index);cards();msg("Rotated page. Analyze again to update its readings.");
+};
+function select(box){
+  selection=box;$("crop").hidden=false;canvas.classList.add("edit");inputs.forEach((f,i)=>f.value=box[coords[i]]);draw();
+}
+function point(e){
+  const r=canvas.getBoundingClientRect();
+  return [Math.round((e.clientX-r.left)*canvas.width/r.width),Math.round((e.clientY-r.top)*canvas.height/r.height)];
+}
+canvas.onpointerdown=e=>{
+  if(job||(!selection&&e.pointerType==="touch"))return;
+  canvas.setPointerCapture(e.pointerId);anchor=point(e);
+};
+canvas.onpointermove=e=>{
+  if(!anchor||job)return;
+  const [x,y]=point(e),[a,b]=anchor;
+  select({x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(a-x),h:Math.abs(b-y)});
+};
+canvas.onpointercancel=canvas.onpointerup=()=>anchor=null;
+inputs.forEach(f=>f.oninput=()=>{selection=Object.fromEntries(coords.map((k,i)=>[k,Number(inputs[i].value)]));draw()});
+$("manual").onclick=()=>{editing=null;select({x:0,y:0,w:canvas.width,h:canvas.height})};
+$("clear").onclick=()=>show(index);
+$("cancel").onclick=stop;
+async function read(i,box,source,signal){
+  const {c,words,rotation}=pages[i],{x,y,w,h}=box;
+  if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>c.width||y+h>c.height)throw Error("Keep the crop within the page.");
+  const cut=document.createElement("canvas");cut.width=w;cut.height=h;
+  cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
+  const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
+  const result=await api("/api/read",{image:jpeg(cut),pdf},signal);
+  signal.throwIfAborted();
+  return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
+}
+$("read").onclick=()=>work(async signal=>{
+  msg("Reading selection…");const item=await read(index,selection,"manual",signal);
+  if(editing&&items.includes(editing))items[items.indexOf(editing)]=item;else items.push(item);
+  active=item;show(index);cards();msg("Check the new reading.");
+});
+$("analyze").onclick=()=>work(async signal=>{
+  let errors=0,last="",count=0;
+  items=items.filter(a=>a.source==="manual");active=null;cards();
+  for(let i=0;i<pages.length;i++){
+    show(i);msg("Finding lines on page "+(i+1)+"…");
+    try{
+      const {regions,mode}=await api("/api/locate",{image:jpeg(pages[i].c)},signal);
+      signal.throwIfAborted();
+      for(const [n,box] of regions.entries()){
+        msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
+        try{items.push(await read(i,box,mode,signal));count++}
+        catch(e){signal.throwIfAborted();errors++;last=e.message;items.push({box,page:i+1,source:mode,status:"unreadable",raw_text:"",fields:{},error:last})}
+        cards();draw();
+      }
+    }catch(e){signal.throwIfAborted();errors++;last=e.message}
+  }
+  msg(errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region.");
+});
+function composition(row){
+  const id=row.product?.identity;
+  return id?Object.entries(id.composition).map(([k,v])=>k+" "+v).join(" + "):row.information?.generic_name;
+}
+function cards(){
+  $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
+  items.forEach((row,n)=>{
+    const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
+    el(b,"em","Page "+row.page+" · "+row.status);
+    el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
+    const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
+    if(observed)el(b,"span","Observed · "+observed);
+    if(row.correction)el(b,"span","User correction only");
+    else{
+      if(composition(row))el(b,"span",composition(row));
+      el(b,"span",row.error||row.product?.clinical.uses||row.information?.uses||"Information unavailable");
+    }
+  });
+}
+function link(parent,url,label){
+  if(!/^https:\/\//i.test(url))return;
+  const a=el(parent,"a",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";
+}
+function details(row,n){
+  active=row;show(row.page-1);cards();
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||"Check this region";
+  const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
+  el(evidence,"p",row.raw_text||"Unreadable");
+  if(row.secondary)el(evidence,"p","Second reading · "+row.secondary);
+  if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
+  if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
+  for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k+" · "+v.join(", ")+" (check)");
+  button(evidence,"Recrop and retry",()=>{d.close();editing=row;select({...row.box});canvas.focus()});
+  const fix=field(f,"Correct name or choose a catalog label","text",row.correction||"");
+  fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
+  for(const name of session?.names||[])el(list,"option").value=name;
+  button(f,"Confirm my correction",()=>{if(fix.value.trim()){row.correction=fix.value.trim().slice(0,100);cards();d.close()}});
+  if(!row.correction){
+    const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
+    el(f,"h3","General information · selected facts only");
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":composition(row),"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+      el(f,"strong",label);el(f,"p",value||"Information unavailable");
+    }
+    el(f,"h3","Indian prices");
+    if(!row.product?.prices.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
+    for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
+    el(f,"h3","Sources");
+    const seen=new Set();
+    for(const s of Object.values(row.product?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | "))))if(/^https:\/\//.test(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
+  }else el(f,"p","User correction only. No verified product information attached.");
+  d.onclose=()=>{if(items.includes(row))$("cards").children[n]?.focus()};
+  $("back").onclick=()=>d.close();d.showModal();d.scrollTop=0;
+}
+$("save").onclick=async()=>{
+  try{await account("save",{items,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
+};
+async function init(){
+  const path=location.pathname,root=$("other");
+  $("home").hidden=path!=="/";root.hidden=path==="/";
+  session=await account("me");
+  const user=session.user;
+  $("adminLink").hidden=user?.role!=="admin";
+  if(user)$("accountLink").textContent=user.username;
+  if(path==="/"){
+    session.names=(await api("/api/state")).medicines.map(r=>r.name);
+    for(const d of session.doctors)el($("doctor"),"option",d.name+" · "+d.clinic).value=d.id;
+    cards();return;
+  }
+  if(path==="/account"){
+    el(root,"h1","Account");
+    if(user){
+      el(root,"p","Signed in as "+user.username);
+      button(root,"Sign out",async()=>{await account("logout");location.assign("/")});
+    }else{
+      const name=field(root,"Username"),password=field(root,"Password · at least 12 characters","password");
+      const group=el(root,"div","","row");
+      for(const action of ["login","register"])button(group,action==="login"?"Sign in":"Register",async()=>{
+        await account(action,{username:name.value,password:password.value});location.assign("/");
+      });
+    }
+  }else if(path==="/doctors"){
+    el(root,"h1","Doctor directory");
+    el(root,"p","Local records only. No prescriptions or inferred identities are listed.");
+    for(const d of session.doctors){const block=el(root,"article");el(block,"strong",d.name);el(block,"p",d.clinic)}
+  }else if(path==="/history"){
+    el(root,"h1","Saved readings");
+    if(!user){el(root,"p","Sign in to view your history.");return}
+    const {records}=await account("history");
+    if(!records.length)el(root,"p","You have no saved readings.");
+    for(const r of records){
+      const block=el(root,"article");el(block,"h2",r.created+" UTC");
+      const doctor=session.doctors.find(d=>d.id===r.doctor_id);
+      if(doctor)el(block,"p",doctor.name+" · "+doctor.clinic);
+      for(const i of r.items){
+        const e=i.evidence;
+        el(block,"p","Page "+e.page+" · "+(e.raw_text||"Unreadable")+" · "+e.status);
+        for(const change of i.changes)el(block,"p","User correction · "+change.label+" · "+change.created+" UTC");
+        const name=field(block,"Correct this reading");
+        button(block,"Record correction",async()=>{await account("correct",{id:i.id,label:name.value});location.reload()});
+      }
+      button(block,"Delete prescription",async()=>{await account("delete",{id:r.id});block.remove();msg("Deleted.")});
+    }
+  }else if(path==="/admin"){
+    el(root,"h1","Administration");
+    const records=await account("admin");
+    for(const kind of ["source","product"]){
+      el(root,"h2",kind==="source"?"Sources":"Products");
+      for(const row of records[kind]){
+        const group=el(root,"div","","row");el(group,"strong",row.id);
+        button(group,row.enabled?"Disable":"Enable",async()=>{await account("toggle",{kind,id:row.id,enabled:!row.enabled});location.reload()});
+      }
+    }
+    el(root,"h2","Doctor records");
+    for(const d of [{},...session.doctors]){
+      const group=el(root,"article"),name=field(group,"Doctor","text",d.name),clinic=field(group,"Clinic","text",d.clinic);
+      const update=async active=>{await account("doctor",{id:d.id,name:name.value,clinic:clinic.value,active});location.reload()};
+      button(group,d.id?"Update doctor":"Add doctor",()=>update(true));
+      if(d.id)button(group,"Archive",()=>update(false));
     }
   }
-  readings.push(reading); renderReadings(); selectReading(reading);
 }
-
-$("recognize-button").addEventListener("click", async () => {
-  if (busy || !sourceImage) return;
-  setBusy(true); message("");
-  try { await readSelection(); await refresh(); }
-  catch (error) { message(error.message); }
-  finally { setBusy(false); }
-});
-
-$("detect-button").addEventListener("click", async () => {
-  if (busy || !sourceImage) return;
-  setBusy(true); message("");
-  try {
-    const page = document.createElement("canvas"); page.width = sourceImage.width; page.height = sourceImage.height;
-    const context = page.getContext("2d"); context.fillStyle = "white";
-    context.fillRect(0, 0, page.width, page.height); context.drawImage(sourceImage, 0, 0);
-    const result = await api("/api/detect", { image: page.toDataURL("image/jpeg", 0.9).split(",")[1] });
-    detectedRegions = result.regions; $("region-list").replaceChildren();
-    detectedRegions.forEach((region, index) => {
-      const button = document.createElement("button"); button.className = "secondary";
-      button.textContent = `Region ${index + 1}`;
-      button.addEventListener("click", () => { if (!busy) { selection = { ...region }; resetResult(); drawSelection(); } });
-      $("region-list").append(button);
-    });
-    message(result.regions.length ? result.message : `${result.message} Select a region manually if needed.`);
-  } catch (error) { message(error.message); }
-  finally { setBusy(false); }
-});
-
-$("read-all-button").addEventListener("click", async () => {
-  if (busy || !detectedRegions.length) return;
-  setBusy(true); message("");
-  try {
-    for (const region of detectedRegions) { selection = { ...region }; drawSelection(); await readSelection(); }
-    await refresh();
-  } catch (error) { message(error.message); }
-  finally { setBusy(false); }
-});
-
-$("save-review").addEventListener("click", async () => {
-  if (!resultId) return;
-  const button = $("save-review"); button.disabled = true;
-  try {
-    await api("/api/review", { id: resultId, text: $("review-text").value, confirmed: $("confirm-review").checked });
-    await refresh(); message("Reviewed label saved. It is ready for export and future training review.", true);
-  } catch (error) { message(error.message); }
-  finally { button.disabled = false; }
-});
-
-$("medicine-search").addEventListener("input", renderMedicines);
-
-refresh().catch((error) => message(`Workspace could not be loaded: ${error.message}. Check that python app.py is running.`));
+init().catch(e=>msg(e.message));

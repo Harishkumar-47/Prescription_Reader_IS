@@ -80,13 +80,10 @@ class AppTests(unittest.TestCase):
         self.assertEqual(result["medicine_name"], "Aceta")
         self.assertEqual(result["status"], "matched")
         self.assertEqual(result["information"]["generic_name"], "Paracetamol")
-        status, _ = self.request("POST", "/api/review", {"id": result["id"], "text": "Aceta", "confirmed": True})
-        self.assertEqual(status, 200)
-        status, data = self.request("GET", "/api/export")
-        self.assertEqual(status, 200)
-        with ZipFile(io.BytesIO(data)) as archive:
-            self.assertIn(f"images/{result['id']}.png", archive.namelist())
-            self.assertIn("Aceta", archive.read("labels.csv").decode())
+        self.assertIsNone(result["id"])
+        self.assertEqual(self.app.store.records(), [])
+        self.assertEqual(self.request("GET","/api/export")[0],404)
+        self.assertEqual(self.request("POST","/api/review",{})[0],403)
 
     def test_unreviewed_predictions_are_excluded_from_export(self):
         self.app.action("/api/recognize", {"image": "test-image"})
@@ -104,18 +101,18 @@ class AppTests(unittest.TestCase):
         result = self.app.action("/api/recognize", {"image": "test-image", "source": "typed_demo"})
         for confirmed in (False, True):
             status, _ = self.request("POST", "/api/review", {"id": result["id"], "text": "Aceta", "confirmed": confirmed})
-            self.assertEqual(status, 400)
+            self.assertEqual(status, 403)
 
     def test_unverified_notes_do_not_change_trusted_reference(self):
         status, _ = self.request("POST", "/api/medicines", {"name": "New medicine"})
-        self.assertEqual(status, 200)
-        self.assertIn("New medicine", self.app.store.medicines())
+        self.assertEqual(status, 403)
+        self.assertNotIn("New medicine", self.app.store.medicines())
         self.assertNotIn("new medicine", self.app.matcher.names)
         self.assertFalse(any(row["name"] == "New medicine" for row in self.app.state()["medicines"]))
 
     def test_request_validation_and_cross_origin_protection(self):
         for payload in ([], {"name": 123}, {"name": ""}):
-            self.assertEqual(self.request("POST", "/api/medicines", payload)[0], 400)
+            self.assertEqual(self.request("POST", "/api/medicines", payload)[0], 400 if isinstance(payload,list) else 403)
         self.assertEqual(self.request("POST", "/api/medicines", {"name": "Aceta"}, origin="https://example.org")[0], 403)
         self.assertEqual(self.request("POST", "/api/medicines", {"name": "Aceta"}, content_type="text/plain")[0], 415)
         self.assertEqual(self.request("POST", "/api/recognize", {"image": "bad-image"})[0], 400)

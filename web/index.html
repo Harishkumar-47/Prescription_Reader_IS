@@ -1,57 +1,38 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rx Reader · Medicine handwriting workspace</title>
-  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
-</head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rx Reader · Prescription workspace</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-  <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark">Rx</span><span>Rx Reader<small>YOUR RECOGNITION WORKSPACE</small></span></a>
-    <p class="nav-label">WORKSPACE</p>
-    <nav aria-label="Workspace">
-      <button class="nav-item active" data-view="reader"><span aria-hidden="true">▧</span> Read an image</button>
-      <button class="nav-item" data-view="reviews"><span aria-hidden="true">▤</span> Review history <span id="history-count" class="count">0</span></button>
-      <button class="nav-item" data-view="medicines"><span aria-hidden="true">⊞</span> Medicine library</button>
-    </nav>
-    <div class="sidebar-note"><span class="small-label">BUILT TO IMPROVE</span><h3>Every careful review<br>makes better data.</h3><p>Save checked handwriting labels for your next training round.</p><button class="text-button" data-view="reviews">Open review history</button></div>
-    <div class="sidebar-footer">Prescription Reader Information System<small>Local research prototype · v0.1</small></div>
-  </aside>
-
-  <div class="main-shell">
-    <header class="topbar"><span>Workspace <span class="breadcrumb">/ <span id="page-name">Read an image</span></span></span><span class="local-badge">Local workspace</span></header>
-    <main>
-      <div id="global-message" class="notice" role="status" hidden></div>
-      <section id="view-reader" class="view">
-        <div class="page-heading"><div><p class="eyebrow">FROM HANDWRITING TO READABLE TEXT</p><h1>A clearer way to read<br>medicine names.</h1><p class="intro">Select medicine names from your image, review possible matches, and see available reference information.</p></div><div class="model-status"><span class="status-icon">◈</span><div><strong id="detection-status">Checking workspace…</strong><small id="detection-detail">Loading your workspace</small></div></div></div>
-        <p id="detection-note" class="notice">Select one medicine name at a time.</p>
-
-        <div class="reader-grid">
-          <section class="card input-card"><div class="card-heading"><div><span class="step-chip">01</span><h2>Your image</h2></div><span class="muted">PNG, JPG or WebP</span></div>
-            <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-            <button id="upload-zone" class="upload-zone"><span class="upload-icon" aria-hidden="true">＋</span><strong>Drop an image here</strong><span>or click to browse your files</span><small>One cropped medicine name · up to 8 MB</small></button>
-            <div id="editor" hidden><div class="image-toolbar"><span id="filename"></span><button id="change-image" class="text-button">Change image</button></div><div class="canvas-wrap"><canvas id="image-canvas" aria-label="Image editor: drag to select one medicine name"></canvas></div><p class="editor-hint">Drag across the image to select one medicine name.</p><details><summary>Adjust selection precisely</summary><div class="crop-fields"><label>Left<input id="crop-x" type="number" min="0"></label><label>Top<input id="crop-y" type="number" min="0"></label><label>Width<input id="crop-w" type="number" min="1"></label><label>Height<input id="crop-h" type="number" min="1"></label></div></details><div class="crop-preview"><span class="small-label">SELECTED CROP</span><img id="crop-preview" alt="Selected medicine-name crop"></div><p id="sample-note" class="sample-note" hidden>RxHandBD · Real prescription crop. Read it to compare with the dataset label.</p></div>
-            <div class="image-actions"><button id="sample-button" class="secondary">Try real handwriting</button><button id="reset-crop" class="text-button" hidden>Use full image</button></div>
-            <div class="image-actions"><button id="detect-button" class="secondary" disabled>Find medicine regions</button><button id="read-all-button" class="secondary" disabled>Read detected names</button></div><div id="region-list" class="region-list" aria-label="Detected medicine regions"></div>
-            <div class="card-bottom"><p>Select a single name.<br><span>Unclear readings will be marked as uncertain.</span></p><button id="recognize-button" class="primary" disabled>Read selected name</button></div>
-          </section>
-
-          <section class="card result-card"><div class="card-heading"><div><span class="step-chip">02</span><h2>Medicine details &amp; review</h2></div><span class="tag">Reference matches</span></div>
-            <div id="result-empty" class="result-empty"><div class="result-illustration" aria-hidden="true"><div class="paper-line"></div><div class="paper-line short"></div><div class="paper-line"></div><span>Rx</span></div><h3>Your result will appear here</h3><p>Upload an image or try the sample<br>to start exploring your model.</p></div>
-            <div id="medicine-results" aria-live="polite"></div>
-            <div id="result-content" hidden><hr><p id="active-reading" class="muted"></p><label class="field-label" for="review-text">Reviewed medicine name</label><input id="review-text" class="text-input" maxlength="120" placeholder="Enter the correct name"><label class="checkbox-label"><input id="confirm-review" type="checkbox">I checked the image and its correct spelling.</label><button id="save-review" class="primary wide">Save reviewed label</button><p id="review-note" class="muted">Saved labels are kept for review.</p></div>
-            <div class="result-footnote">Review the reading before using it. This prototype does not determine medicine, strength or dosage for a patient.</div>
-          </section>
-        </div>
-        <div class="next-card"><span class="next-icon">✦</span><div><h3>Start small. Build a better reader.</h3><p>Your model reads individual medicine names. Collect reviewed handwriting examples to expand its vocabulary in a future training round.</p></div><button class="secondary" data-view="medicines">Explore medicine library</button></div>
-      </section>
-
-      <section id="view-reviews" class="view" hidden><p class="eyebrow">CHECK, CORRECT, COLLECT</p><h1>Review history</h1><p class="intro">Your cropped-image readings and corrections stay in this local workspace.</p><div class="section-toolbar"><p id="review-summary"></p><a id="export-labels" class="primary" href="/api/export" download="reviewed_medicine_labels.zip">Export reviewed labels</a></div><div class="card table-card"><table><thead><tr><th>Possible match / status</th><th>Reviewed label</th><th>Source</th><th>Date</th></tr></thead><tbody id="review-rows"></tbody></table><p id="no-reviews" class="empty-copy">No readings yet. Read an image to create your first result.</p></div><p class="muted">A reference match needs visual confirmation. Correct unclear readings before saving a reviewed label.</p></section>
-
-      <section id="view-medicines" class="view" hidden><p class="eyebrow">LOCAL MEDICINE REFERENCES</p><h1>Medicine library</h1><p class="intro">Names and generic-name mappings from the local reference list.</p><div class="notice">Information is shown only when it exists in the local reference database. A missing entry is displayed as “no information available.”</div><div class="section-toolbar"><input id="medicine-search" class="text-input search-input" placeholder="Search medicine names" aria-label="Search medicine names"></div><div id="medicine-grid" class="medicine-grid"></div><p id="no-medicines" hidden>No matching medicines.</p></section>
-
-    </main>
-    <footer>Rx Reader <span>Built for careful reading. Designed to keep improving.</span></footer>
-  </div>
-</body>
-</html>
+<header><nav><a class="logo" href="/"><b>Rx</b> Reader</a><a href="/">Reader</a><a href="/history">History</a><a href="/doctors">Doctors</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Account</a></nav></header>
+<main>
+<div role="status" id="message" aria-live="polite"></div>
+<section id="home">
+<div class="intro"><div><small>LOCAL WORKSPACE</small><h1>Read a prescription</h1><p>Review every reading against the original. Some medicines may be missed.</p></div><span class="badge">Private by default</span></div>
+<div class="grid">
+<section class="panel">
+<div id="drop">
+<svg viewBox="0 0 48 48" width="46" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 29v10h30V29M24 32V7m-9 9 9-9 9 9"/></svg>
+<h2>Drop a prescription here</h2><p>Or paste an image from your clipboard</p>
+<div class="row center"><button id="upload" class="primary">Choose files</button><button id="photo">Use camera</button></div>
+<input type="file" hidden id="files" multiple accept="image/jpeg,image/png,image/webp,application/pdf"><input type="file" hidden id="camera" capture="environment" accept="image/jpeg,image/png,image/webp">
+<p>JPEG · PNG · WebP · PDF<br>6 pages total · 8 MiB per file · 16 MP per image</p>
+</div>
+<div class="row"><button class="link" id="sample">Try real handwriting</button><button id="replace" hidden>New upload</button></div>
+<div id="workspace" hidden>
+<div class="row"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button></div>
+<canvas tabindex="0" id="paper" aria-label="Page preview. Drag to select one line, or set coordinates below."></canvas>
+<div class="row"><button class="primary" id="analyze">Analyze Prescription</button><button id="cancel" hidden>Cancel</button><button id="manual">Add region</button></div>
+<div id="crop" hidden><p>Drag across a line or edit pixel coordinates.</p><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="clear">Clear selection</button></div></div>
+</div>
+<p>Latin script only, experimental. Other scripts can produce misleading readings. Use manual review for mixed languages.</p>
+</section>
+<section class="panel"><small>REVIEW</small><h2>Medicine candidates</h2>
+<p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
+<div id="cards"></div>
+<div id="saveArea" hidden><label>Doctor (optional)<select id="doctor"><option value="">No doctor selected</option></select></label>
+<p>Saving includes text and reviewed changes, never page images. Corrections are not training consent.</p><button id="save">Save to my history</button></div>
+</section></div></section>
+<section id="other" class="panel" hidden></section>
+</main>
+<dialog id="detail" aria-labelledby="title"><button id="back">← Back to results</button><small> CANDIDATE · REVIEW REQUIRED</small><h2 id="title"></h2><div id="facts"></div></dialog>
+</body></html>

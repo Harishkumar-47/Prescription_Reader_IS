@@ -1,0 +1,153 @@
+{
+  "sources": [
+    {
+      "id": "crocin",
+      "url": "https://www.crocin.com/content/dam/cf-consumer-healthcare/panadol/en_in/adult/productshots/pdfs/Crocin-650-mg-Product-Info.pdf",
+      "publisher": "Crocin India",
+      "revision": "500/650 mg leaflet, sections 1\u20134, 6\u20138, 11\u201312, date unspecified",
+      "retrieved": "2026-12-14",
+      "rights": "Public product information. Limited factual extract, no bulk redistribution grant verified.",
+      "country": "IN",
+      "type": "product leaflet",
+      "review": "reviewed extract"
+    },
+    {
+      "id": "calpol",
+      "url": "https://india-pharma.gsk.com/media/3g4mchgd/calpol-tablets-oral-suspension-and-paediatric-drops.pdf",
+      "publisher": "GSK India",
+      "revision": "CALPOL tablets and oral liquids, \u00a7\u00a71\u20134.4, date unspecified",
+      "retrieved": "2026-12-14",
+      "rights": "Public product information. Limited factual extract, no bulk redistribution grant verified.",
+      "country": "IN",
+      "type": "product leaflet",
+      "review": "reviewed extract"
+    },
+    {
+      "id": "tusq-dx",
+      "url": "https://www.bluecrosslabs.com/wp-content/uploads/2024/10/TUSQ-Dx-Liquid.pdf",
+      "publisher": "Blue Cross Laboratories",
+      "revision": "Dx Liquid PI, 2024/10 path, \u00a7\u00a72, 4.1 and 4.3",
+      "retrieved": "2026-12-14",
+      "rights": "Public product information. Limited factual extract, no bulk redistribution grant verified.",
+      "country": "IN",
+      "type": "product leaflet",
+      "review": "reviewed extract"
+    }
+  ],
+  "products": [
+    {
+      "id": "in-crocin-500",
+      "source": "crocin",
+      "brand": "Crocin",
+      "aliases": [],
+      "form": "tablet",
+      "route": "oral",
+      "strength": "500 mg",
+      "composition": {
+        "Paracetamol": "500 mg"
+      }
+    },
+    {
+      "id": "in-crocin-650",
+      "source": "crocin",
+      "brand": "Crocin",
+      "aliases": [],
+      "form": "tablet",
+      "route": "oral",
+      "strength": "650 mg",
+      "composition": {
+        "Paracetamol": "650 mg"
+      }
+    },
+    {
+      "id": "in-calpol-500",
+      "source": "calpol",
+      "brand": "Calpol",
+      "aliases": [],
+      "form": "tablet",
+      "route": "oral",
+      "strength": "500 mg",
+      "composition": {
+        "Paracetamol": "500 mg"
+      }
+    },
+    {
+      "id": "in-calpol-650",
+      "source": "calpol",
+      "brand": "Calpol",
+      "aliases": [],
+      "form": "tablet",
+      "route": "oral",
+      "strength": "650 mg",
+      "composition": {
+        "Paracetamol": "650 mg"
+      }
+    },
+    {
+      "id": "in-tusq-dx-liquid",
+      "source": "tusq-dx",
+      "brand": "TUSQ-Dx",
+      "aliases": [
+        "Tusq Dx"
+      ],
+      "form": "liquid",
+      "route": "",
+      "strength": "15 mg + 2 mg + 5 mg / 5 ml",
+      "composition": {
+        "Dextromethorphan hydrobromide": "15 mg / 5 ml",
+        "Chlorpheniramine maleate": "2 mg / 5 ml",
+        "Phenylephrine hydrochloride": "5 mg / 5 ml"
+      },
+      "family": "Tusq"
+    }
+  ],
+  "clinical": [
+    {
+      "product": "in-crocin-500",
+      "source": "crocin",
+      "fields": {
+        "uses": "For pain and fever.",
+        "serious_effects": "Rare reactions include swelling, breathing problems, skin peeling or unexplained bleeding. The leaflet advises stopping and contacting a doctor immediately if these occur.",
+        "precautions": "Consult a doctor about liver or kidney problems or blood thinners. Overdose requires immediate medical attention.",
+        "contraindications": "Allergy to paracetamol or any ingredient."
+      }
+    },
+    {
+      "product": "in-crocin-650",
+      "source": "crocin",
+      "fields": {
+        "uses": "For pain and fever.",
+        "serious_effects": "Rare reactions include swelling, breathing problems, skin peeling or unexplained bleeding. The leaflet advises stopping and contacting a doctor immediately if these occur.",
+        "precautions": "Consult a doctor about liver or kidney problems or blood thinners. Overdose requires immediate medical attention.",
+        "contraindications": "Allergy to paracetamol or any ingredient."
+      }
+    },
+    {
+      "product": "in-calpol-500",
+      "source": "calpol",
+      "fields": {
+        "uses": "For mild to moderate pain and fever.",
+        "serious_effects": "Severe skin reactions are possible. The label also warns of liver injury or allergic reactions with excessive intake.",
+        "contraindications": "Previous hypersensitivity to paracetamol or a formulation component."
+      }
+    },
+    {
+      "product": "in-calpol-650",
+      "source": "calpol",
+      "fields": {
+        "uses": "For mild to moderate pain and fever.",
+        "serious_effects": "Severe skin reactions are possible. The label also warns of liver injury or allergic reactions with excessive intake.",
+        "contraindications": "Previous hypersensitivity to paracetamol or a formulation component."
+      }
+    },
+    {
+      "product": "in-tusq-dx-liquid",
+      "source": "tusq-dx",
+      "fields": {
+        "uses": "For dry cough and associated upper respiratory symptoms.",
+        "contraindications": "Includes hypersensitivity to an ingredient. Consult the full prescribing information for other restrictions."
+      }
+    }
+  ],
+  "prices": []
+}

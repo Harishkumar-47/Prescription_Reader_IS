@@ -1,6 +1,9 @@
 """Run the local reader with `python app.py`; no libraries needed for the UI."""
 
 import argparse
+import threading
+from http.cookies import SimpleCookie
+from prescription.workspace import Workspace
 import json
 import importlib.util
 import mimetypes
@@ -44,13 +47,15 @@ class Application:
             verifier = Recognizer(Path(verify_model_dir))
         self.pipeline = PrescriptionPipeline(self.detector, self.recognizer, self.matcher, self.store, verifier)
 
+        self.workspace = Workspace(self)
+
     def state(self):
         return {
             "model_available": self.model_available,
             "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
             "medicines": self.store.reference_entries(),
-            "records": self.store.records(),
+            "records": [],
         }
 
     def action(self, path, payload):
@@ -81,12 +86,20 @@ class Application:
 
 def make_handler(application):
     class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):
+            pass
+
         def respond(self, status, data, content_type="application/json"):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            self.send_header("Referrer-Policy","no-referrer")
+            if hasattr(self,"session"):
+                age=28800 if self.session else 0
+                self.send_header("Set-Cookie",f"rx_session={self.session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}")
             self.end_headers()
             self.wfile.write(data)
 
@@ -97,8 +110,8 @@ def make_handler(application):
             path = urlsplit(self.path).path
             if path == "/api/state":
                 return self.json_response(200, application.state())
-            if path == "/api/export":
-                return self.respond(200, application.store.export(), "application/zip")
+            if path in ("/account","/history","/admin","/doctors"):
+                path="/"
             asset = {"/": "index.html", "/handwriting.json": "handwriting.json", "/app.js": "app.js", "/style.css": "style.css"}.get(path)
             if not asset:
                 return self.json_response(404, {"error": "Page not found."})
@@ -108,7 +121,8 @@ def make_handler(application):
         def do_POST(self):
             # This is a loopback-only app. Reject browser requests from other sites.
             origin = self.headers.get("Origin")
-            if origin and urlsplit(origin).netloc != self.headers.get("Host"):
+            host=self.headers.get("Host","")
+            if host.split(":")[0] not in ("127.0.0.1","localhost") or (origin and origin != "http://"+host):
                 return self.json_response(403, {"error": "Cross-origin requests are not allowed."})
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self.json_response(415, {"error": "Expected application/json."})
@@ -117,9 +131,18 @@ def make_handler(application):
                 if not 0 < length <= 12_000_000:
                     return self.json_response(413, {"error": "Upload an image smaller than 8 MB."})
                 payload = json.loads(self.rfile.read(length))
-                result = application.action(urlsplit(self.path).path, payload)
+                cookies = SimpleCookie(self.headers.get("Cookie",""))
+                token=cookies["rx_session"].value if "rx_session" in cookies else ""
+                result = application.workspace.dispatch(urlsplit(self.path).path,payload,token)
+                if "cookie" in result:
+                    self.session=result.pop("cookie")
+                    result["ok"]=True
                 self.json_response(200, result)
-            except (ValueError, TypeError):
+            except PermissionError as exc:
+                self.json_response(403, {"error":str(exc)})
+            except (KeyError,TypeError,OverflowError):
+                self.json_response(400, {"error":"Invalid fields."})
+            except ValueError:
                 import sys
                 message = str(sys.exception())
                 self.json_response(400, {"error": message or "Invalid request."})
@@ -128,21 +151,41 @@ def make_handler(application):
             except RuntimeError as exc:
                 self.json_response(503, {"error": str(exc)})
             except Exception:
-                import traceback
-                traceback.print_exc()
+                pass
                 self.json_response(500, {"error": "Recognition failed. Check the terminal for details and try another crop."})
 
     return Handler
 
 
+class LocalServer(ThreadingHTTPServer):
+    slots = threading.BoundedSemaphore(8)
+
+    def process_request(self, request, address):
+        request.settimeout(30)
+        self.slots.acquire()
+        try:
+            super().process_request(request,address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request,address)
+        finally:
+            self.slots.release()
+
+
 if __name__ == "__main__":
+    os.environ.setdefault("OMP_NUM_THREADS","2")
+    os.environ.setdefault("MKL_NUM_THREADS","2")
     parser = argparse.ArgumentParser(description="Start the local prescription reader")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--model-dir", type=Path, help="Use a separately installed local candidate checkpoint")
     parser.add_argument("--verify-model-dir", type=Path, help="Require agreement with a second local OCR checkpoint")
     args = parser.parse_args()
     application = Application(model_dir=args.model_dir, verify_model_dir=args.verify_model_dir)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(application))
+    server = LocalServer(("127.0.0.1", args.port), make_handler(application))
     print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
     if missing_dependencies():
         print("Interface available. Install requirements.txt to enable recognition.", flush=True)
