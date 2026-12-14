@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Application:
-    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None, model_dir=None):
+    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None, model_dir=None, verify_model_dir=None):
         self.root = root
         archive = root / "prescription_ai_model.zip"
         model_path = Path(model_dir) if model_dir is not None else root / "models/medicine_ocr_best"
@@ -35,7 +35,14 @@ class Application:
         self.detector = detector or OptionalDetector(root / "models/medicine_detector.pt")
         threshold = float(os.environ.get("PRESCRIPTION_MATCH_THRESHOLD", MATCH_THRESHOLD)) if match_threshold is None else match_threshold
         self.matcher = MedicineMatcher(reference, threshold=threshold)
-        self.pipeline = PrescriptionPipeline(self.detector, self.recognizer, self.matcher, self.store)
+        verifier = None
+        if verify_model_dir is not None:
+            if Path(verify_model_dir).resolve() == model_path.resolve():
+                raise ValueError("Choose a different verification checkpoint.")
+            if not checkpoint_ready(Path(verify_model_dir)):
+                raise ValueError("Verification checkpoint is incomplete.")
+            verifier = Recognizer(Path(verify_model_dir))
+        self.pipeline = PrescriptionPipeline(self.detector, self.recognizer, self.matcher, self.store, verifier)
 
     def state(self):
         return {
@@ -132,8 +139,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Start the local prescription reader")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--model-dir", type=Path, help="Use a separately installed local candidate checkpoint")
+    parser.add_argument("--verify-model-dir", type=Path, help="Require agreement with a second local OCR checkpoint")
     args = parser.parse_args()
-    application = Application(model_dir=args.model_dir)
+    application = Application(model_dir=args.model_dir, verify_model_dir=args.verify_model_dir)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(application))
     print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
     if missing_dependencies():

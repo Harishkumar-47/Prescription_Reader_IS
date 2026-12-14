@@ -228,3 +228,13 @@ node --check web/app.js
 Tests cover near-miss matching, abstention, thresholds, DB-only information, legacy DB migration, optional detection, name-held-out splitting, case sensitivity, CER/WER and removal of website training statistics. Tests injecting OCR outputs verify the pipeline, not medical handwriting performance.
 
 Original file roles remain: app.py serves HTTP; prescription/store.py stores SQLite; prescription/recognizer.py runs TrOCR; web/ contains the interface. Added detector.py, matching.py, reference.py and pipeline.py keep stage boundaries explicit. Data remains in data/app/. Manual reading sends only selected crops; explicitly requested detection sends the full image.
+
+### Optional second reading
+
+With two different local checkpoints installed, run
+
+```sh
+.venv/bin/python app.py --model-dir models/epoch3 --verify-model-dir models/medicine_ocr_validation_preview
+```
+
+The first model reads each crop. If it matches a reference name, the second model reads the same crop independently. Both readings must match the same canonical name before any information lookup. A disagreement or missing second match gives an unreadable result. The second model cannot override an initial abstention. This mode uses more memory and can reject correct readings. Both checkpoints can make the same mistake, so verify every suggestion against the image. Raw OCR evaluation remains separate.
