@@ -176,7 +176,7 @@ function cards(){
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction)el(b,"span","User correction only");
     else{
-      if(composition(row))el(b,"span",composition(row));
+      if(composition(row)&&composition(row)!==row.candidate)el(b,"span",composition(row));
       el(b,"span",row.error||row.product?.clinical.uses||row.information?.uses||"Information unavailable");
     }
   });

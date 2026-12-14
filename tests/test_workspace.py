@@ -138,3 +138,28 @@ def test_page_runner(app,tmp_path):
     report=analyze(app,[dict(image=str(path))])[0]
     assert len(report["predictions"])==2
     assert all(not r["accepted"] and r["product_id"]=="in-crocin-650" for r in report["predictions"])
+
+
+def test_digital_pdf_word_positions_and_hidden_layer(app):
+    if not shutil.which("pdftotext"):
+        pytest.skip("Requires Poppler")
+    # Two independent text objects. The second is invisible in the rendered image.
+    stream=b"BT /F1 18 Tf 30 200 Td (Visible) Tj 3 Tr 0 -120 Td (Unrelated) Tj ET"
+    objects=[b"<< /Type /Catalog /Pages 2 0 R >>",
+             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+             b"<< /Length %d >>\nstream\n"%len(stream)+stream+b"\nendstream"]
+    raw=b"%PDF-1.4\n"
+    offsets=[]
+    for i,obj in enumerate(objects,1):
+        offsets.append(len(raw))
+        raw+=b"%d 0 obj\n"%i+obj+b"\nendobj\n"
+    xref=len(raw)
+    raw+=b"xref\n0 6\n0000000000 65535 f \n"+b"".join(b"%010d 00000 n \n"%n for n in offsets)
+    raw+=b"trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n%d\n"%xref+b"%%EOF\n"
+    page=pages.pages(base64.b64encode(raw).decode())[0]
+    assert any(w[4]=="Visible" and 0<w[0]<w[2]<1 for w in page["words"])
+    boxes=pages.locate(app.pipeline,page["image"])["regions"]
+    assert boxes and all(b["y"]<page["height"]/2 for b in boxes)
+    assert app.workspace.read(page["image"],"Unrelated")["pdf_check"].startswith("mismatch")

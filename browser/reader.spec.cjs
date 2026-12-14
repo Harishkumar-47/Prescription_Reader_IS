@@ -49,7 +49,7 @@ test.describe('deterministic browser checks',()=>{
   });
   test('two scanned PDF pages, paste and drop',async({page})=>{
     await page.goto('/');
-    const buffer=execFileSync('.venv/bin/python',['-c','from PIL import Image;import sys;i=Image.new("RGB",(100,160),"white");i.save(sys.stdout.buffer,"PDF",save_all=True,append_images=[i])']);
+    const buffer=execFileSync('.venv/bin/python',['-c','from PIL import Image;import sys,io;b=io.BytesIO();i=Image.new("RGB",(100,160),"white");i.save(b,"PDF",save_all=True,append_images=[i]);sys.stdout.buffer.write(b.getvalue())']);
     await page.locator('#files').setInputFiles({name:'blank.pdf',mimeType:'application/pdf',buffer});
     await page.locator('#next').click();await expect(page.locator('#page')).toHaveText('Page 2 of 2');
     await page.locator('#analyze').click();await expect(page.locator('#message')).toContainText('No lines');
@@ -72,4 +72,31 @@ test.describe('deterministic browser checks',()=>{
     await call('login',credentials);
     expect((await call('delete',{id:saved})).ok()).toBeTruthy();
   });
+});
+
+test('controlled reader failure retains a good crop and supports retry',async({page})=>{
+  test.skip(real,'Use the isolated test server');
+  const box={x:0,y:0,w:40,h:40};
+  await page.route('**/api/locate',r=>r.fulfill({json:{mode:'test',regions:[box,{...box,y:60}]}}));
+  let count=0;
+  await page.route('**/api/read',r=>{
+    count++;
+    if(count===2)return r.fulfill({status:503,json:{error:'Fixture model unavailable'}});
+    return r.fulfill({json:{status:count===1?'candidate identified':'catalog match unavailable',
+      candidate:count===1?'Example':null,fields:{},raw_text:'fixture'}});
+  });
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#analyze').click();
+  await expect(page.locator('#message')).toContainText('Partial result');
+  await expect(page.locator('.card')).toHaveCount(2);
+  await expect(page.locator('.card').first()).toContainText('Example');
+  await expect(page.locator('.card').last()).toContainText('unreadable');
+  await page.locator('#analyze').click();
+  await expect(page.locator('#message')).toContainText('Review each');
+  await expect(page.locator('.card').last()).toContainText('catalog match unavailable');
+  await page.locator('.card').last().click();
+  await expect(page.locator('dialog')).toContainText('Current price unavailable');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).not.toBeVisible();
 });
