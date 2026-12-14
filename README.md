@@ -2,14 +2,16 @@
 
 The existing stack remains **Python http.server**, **SQLite**, **PyTorch + Transformers TrOCR**, and plain **HTML/CSS/JS** with Canvas cropping.
 
-## Four separate stages
+## Read a prescription
 
-1. **DETECT** medicine-name regions when a trained detector is installed; otherwise select a region manually.
-2. **READ** each crop with the existing TrOCR checkpoint, producing raw text.
-3. **MATCH / ABSTAIN** using RapidFuzz against local brand and generic names. Low similarity, insufficient text, and ambiguous near-ties return `status: "unreadable"` with no medicine candidate.
-4. **LOOK UP** information using the matched name as an exact SQLite key. The model never generates medicine facts.
+Use a current desktop browser. Install Linux Poppler (pdfinfo, pdftoppm, pdftotext) and util-linux (prlimit) for local PDF rendering. Use JPEG, PNG, WebP or an unlocked PDF, up to 8 MiB per file, 16 megapixels per image and six pages total. Camera capture depends on the device file picker. No upload is sent to a third party. The word recognizer is experimental for Latin-script text only.
 
-The website lists possible matches requiring review, stored information, or **Unreadable — not sure**. It displays no training statistics, accuracy figures, losses, or epoch counts.
+1. Choose files, drop, paste or use the camera. Check the preview and rotate if necessary.
+2. **Analyze Prescription** tries the optional detector, then proposes dark text lines if no detector boxes are available. Expect extra regions and misses. Add a region manually by dragging on the preview or editing pixel coordinates.
+3. Each crop runs through local TrOCR. A PDF layer is checked for agreement with rendered OCR inside the region. It cannot supply a medicine or instruction independently. Only literal, same-line instruction patterns are shown. Review all abbreviations.
+4. Select a candidate to highlight the crop and view source-backed details. Correct the text or recrop it. The system does not confirm a medicine, choose a formulation from a family name, or calculate a patient dose. Prices are unavailable unless a reviewed pack observation exists.
+
+See [current coverage](MODEL_CARD.md), [scope matrix](docs/requirements-matrix.md), [design](docs/architecture.md), and [sources](docs/sources.md).
 
 ## Run
 
@@ -28,7 +30,7 @@ uv pip install --python .venv/bin/python -r requirements.txt -r requirements-dev
 Model weights and raw datasets are not committed. Before starting recognition, copy the existing `prescription_ai_model.zip` into the project root, or restore its extracted model files to `models/medicine_ocr_best`. The original checkpoint archive is larger than GitHub's normal file limit; keep model exports separately. Local SQLite records, credentials and browser logs are also excluded. Tests use small fixtures and do not require the private local model archive.
 
 ```bash
-cd /home/steve/Projects/Doctor_Prescription
+cd /path/to/Prescription_Reader_IS
 uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python app.py
 ```
@@ -58,17 +60,22 @@ To install and test the expanded export alongside the original checkpoint:
 
 The installer accepts the original `medicine_ocr_best/` layout and the expanded `model/` or `best_model/` layout, including BART vocabulary/merges and safetensors shards. It validates paths and required files before an atomic replacement. Replacing an existing incomplete directory requires `--force`; use a new candidate destination to preserve the original model. Medical information remains an independent local database lookup.
 
-## Use the reader
+## Private history and administration
 
-Upload a PNG/JPEG/WebP up to 8 MB and fewer than 16 million pixels. In manual mode, select **one medicine name** by dragging or using the numeric crop fields, then click **Read selected name**. Repeat for other names to build the medicine list. If automatic detection is available, click **Find medicine regions**, inspect its boxes, and click **Read detected names**. Manual selection remains available.
+Use /account to register or sign in before reading if you want to opt into text history. Leaving the reader clears unsaved work. /history lists the owner's saved items and corrections. Delete a record to remove its items and correction history. The local /doctors directory never lists patient records. Old prediction images and records remain on disk. Public review and training-export endpoints are disabled. No history or correction grants training permission.
 
-Every match is a suggestion requiring visual confirmation. Uncertain readings display no guessed medicine or medicine information. Raw OCR is shown only under **Unverified raw reading**. Correct verified labels can be saved and exported through Review history. Older database records without matching metadata are displayed as unverified; the schema migration preserves them.
+Only the machine operator can promote an existing account. Run this from the app directory. Promotion signs the account out. Sign back in to use /admin to maintain local doctors or enable and disable curated products and sources.
 
-Use **Try real handwriting** to cycle through four unmodified prescription word crops from Md. Masudul Islam, [RxHandBD v1](https://zenodo.org/records/18478741) (MIT license, P4076, P3157, P3031 and P4144). These are training examples. They provide no independent evidence of accuracy. Only the pixels go to OCR. The interface compares the returned match with the separate dataset label, hides mismatched information and excludes demos from history and export. Restart the Python server after updating the reference CSV. Do not add synthetic practice crops or existing test images to future training as new real examples.
+```sh
+.venv/bin/python scripts/reference_admin.py promote username
+.venv/bin/python scripts/reference_admin.py sync /private/reviewed.json EXPECTED_SHA256
+```
+
+The offline sync accepts a reviewed file or HTTPS URL matching the schema in data/india.json. Verify the expected digest independently. Each price needs product, source (type "price observation"), category (MRP, retail, ceiling or scheme), currency INR, positive amount and quantity, pack unit, retrieved ISO date, availability (available or unavailable), optional effective and expires dates. Run updates separately from guest uploads. A conflict aborts the transaction and records a quarantine digest. No vendor contract is assumed. Restart after changing bundled seed data. Do not expose this loopback service publicly.
 
 ## Medicine names and database-only information
 
-`data/medicines.csv` is the authoritative reference. Its columns are:
+`data/medicines.csv` is the legacy name reference. Structured Indian candidates come from data/india.json. Its columns are:
 
 ```text
 medicine_name,generic_name,ingredients,uses,dosage,precautions,source
@@ -217,17 +224,18 @@ Regenerate the self-contained notebook after changing its source scripts:
 
 Dataset downloads and GPU training require internet access and a CUDA runtime. Local unit tests validate preparation, splitting and training helpers; they do not establish a newly trained model's accuracy.
 
-## Tests and files
+## Reproducible checks
 
-```bash
-uv pip install --python .venv/bin/python -r requirements-dev.txt
-.venv/bin/python -m pytest -q
-node --check web/app.js
+```sh
+OMP_NUM_THREADS=2 .venv/bin/python -m pytest -q
+node tests/frontend_smoke.mjs
+npm install --no-save @playwright/test@1.56.1
+npx playwright install chromium firefox
+npx playwright test
+REAL_MODEL="$PWD/models/epoch3" npx playwright test --project=chromium
 ```
 
-Tests cover near-miss matching, abstention, thresholds, DB-only information, legacy DB migration, optional detection, name-held-out splitting, case sensitivity, CER/WER and removal of website training statistics. Tests injecting OCR outputs verify the pipeline, not medical handwriting performance.
-
-Original file roles remain: app.py serves HTTP; prescription/store.py stores SQLite; prescription/recognizer.py runs TrOCR; web/ contains the interface. Added detector.py, matching.py, reference.py and pipeline.py keep stage boundaries explicit. Data remains in data/app/. Manual reading sends only selected crops; explicitly requested detection sends the full image.
+Playwright starts the Python server on 8021 for tests. Use an isolated checkout with no private data. The real model test is separately selected. Missing local weights block that test. No npm application server is needed. See docs/study.md for consent, split auditing, offline model reload, and page scoring.
 
 ### Optional second reading
 

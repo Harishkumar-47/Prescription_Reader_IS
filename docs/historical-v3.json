@@ -1,0 +1,33 @@
+{
+  "model_id": "microsoft/trocr-base-handwritten",
+  "best_epoch": 8,
+  "selection": "mean validation CER across sources; no test-based selection",
+  "test": {
+    "closed_vocabulary_medicines": {
+      "examples": 627,
+      "exact_match": 0.960127591706539,
+      "cer": 0.023023023023023025,
+      "wer": 0.04081632653061224
+    },
+    "open_vocabulary_medicines": {
+      "examples": 680,
+      "exact_match": 0.2838235294117647,
+      "cer": 0.2781664656212304,
+      "wer": 0.7323529411764705
+    },
+    "seen_medical_text": {
+      "examples": 669,
+      "exact_match": 0.6980568011958147,
+      "cer": 0.19660307119590506,
+      "wer": 0.3346883468834688
+    },
+    "unseen_medical_text": {
+      "examples": 432,
+      "exact_match": 0.3055555555555556,
+      "cer": 0.28556806550665303,
+      "wer": 0.7024793388429752
+    }
+  },
+  "prediction_type": "raw OCR, case-insensitive; no fuzzy correction",
+  "limits": "Unseen refers to this fine-tuning run. Writer independence unverified. Word crops only; no page detection score."
+}

@@ -1,0 +1,36 @@
+# Data register • reviewed 14 December 2026
+
+Missing licenses, exact versions, release hashes and dates are unknown. Public links do not grant unrestricted republication. No patient files or vendor archives are included here. The retrieval date refers to this metadata review unless an actual download is identified.
+
+## A • handwriting and document assets
+
+* [Doctor's Handwritten Prescription BD](https://www.kaggle.com/datasets/mamun1113/doctors-handwritten-prescription-bd-dataset). Kaggle owner mamun1113, Bangladesh. The Kaggle dataset metadata API returned version 1, updated 2024-05-10, 21,135,644 bytes and the license label “Database: Open Database, Contents: © Original Authors”. Do not reuse images without rights. Historical inputs were 4,680 medicine crops, three CSVs with IMAGE, MEDICINE_NAME and GENERIC_NAME. The original small-model split excluded six conflicting rows and 271 duplicate copies. The full archive was not freshly rechecked.
+* [RxHandBD](https://zenodo.org/records/18478741), Md. Masudul Islam, Zenodo v1, 4 February 2026, MIT. RxHandBD.zip publisher MD5 c096859fcccb33655edaf34e4c1e7a06. ZIP range reads retrieved both CSV members. Deflate and member CRC checks succeeded. See rxhandbd-counts.json for actual hashes. The 4,463 and 1,115 rows produce 1,787 raw strings, 1,769 with outer whitespace removed, 1,559 with case folding alone, 1,540 with both, and 1,539 after also collapsing internal spaces. This reproduces both figures without establishing the publisher's exact procedure. Mixed medical text is not a product list. [Mendeley v3](https://data.mendeley.com/datasets/dsb5r6vskg/3) lists CC BY 4.0. Treat mirrors as related until proved independent. No separate image count credit.
+* [Curated BD pages](https://data.mendeley.com/datasets/k62rfd23kz/2), Mendeley Data v2, 200 pages, CC BY 4.0. The card describes YOLO labels. Local validation tooling checks class and normalized bounds. Actual release boxes, class semantics and grouping have not been audited here. No detector installed.
+* [Bilingual prescription data](https://data.mendeley.com/datasets/tg2hm7n2bs/2), Mendeley Data v2, Bangladesh, CC BY 4.0. The card describes 1,000 images and bilingual annotations. Literal spelling versus translation remains unresolved. Excluded from training. Reused four existing manual crops from one page only for regression checks.
+* [mrdude20 Kaggle words](https://www.kaggle.com/datasets/mrdude20/doctor-handwriting-recognition-dataset), previous audit 89 examples, 71 training, 16 validation, two excluded. Training completion, rights, geography and version unverified. [Unlabeled Kaggle pages](https://www.kaggle.com/datasets/mehaksingal/illegible-medical-prescription-images-dataset), 129 pages from the earlier inventory, no supervised use. No authorized Indian writer cohort available.
+
+## B • product identity
+
+The initial CSV has 82 explicit rows, including 78 historical label names, and 84 effective names after adding generics. It mixes markets. Ten rows contain legacy use text. This is separate from the five Indian product records. Brand families can contain multiple incompatible variants.
+
+* [NRCeS hub](https://www.nrces.in/services/national-releases), [CDCI Flat Files release](https://www.nrces.in/download/files/pdf/CommonDrugCodesForIndia_ReleaseNotes_20260831.pdf), C-DAC, 31 August 2026. Release notes list substance, dose form, generic, branded and supplier masters. License.txt inside the package controls reuse. The download is behind a form. Package files, terms and master row counts unverified. Zero records imported.
+* [ABDM registry](https://drugregistry.abdm.gov.in/dr/v3), [sandbox](https://drugregistrysbx.abdm.gov.in/dr/v3) and [PIB announcement](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2278991&lang=1&reg=48). API existence does not specify a contract. No usable schema, authorization or credentials were obtained. No invented requests.
+* [RxNorm](https://www.nlm.nih.gov/research/umls/rxnorm/overview.html) and [DailyMed](https://dailymed.nlm.nih.gov/dailymed/about-dailymed.cfm) cover US terminology and labels. Neither was used for Indian product or pricing assertions.
+
+## C • clinical facts
+
+* [DISB v1.25 link](https://www.nrces.in/download/files/pdf/DISB_Release_Note_v1.25.pdf). NRCeS describes a REST bundle. The release PDF and packaged license/API were not successfully inspected. Do not assume complete adverse-effect coverage. [MIMS Integrated](https://cds.mims.com/faqs/) describes licensed integration. No contract or import.
+* data/india.json contains manually reviewed, paraphrased factual extracts from public Indian product information. Review is technical source checking, not clinician approval. Crocin India 500/650 mg tablets (two), GSK India Calpol tablets (two), Blue Cross TUSQ-Dx liquid (one). Source URL, publisher, date, section/revision limitations and usage notes are in each source object. Manufacturer, release or safety fields absent in the extract remain unavailable. No full leaflet redistribution. No publisher file hashes were obtained. The local extract digest below identifies the transformation. Ingredient, identity and clinical records carry source IDs. Before distributing any larger extracts verify the applicable terms.
+
+## D • Indian prices
+
+* [NPPA Pharma Sahi Daam](https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine) is offered as a manual lookup. No verified machine interface or current permitted observations. [PMBI product list](https://www.pmbi.co.in/ProductList.aspx) is scheme-specific. [PMBI copyright](https://www.pmbi.co.in/copyright.aspx) requires permission for reproduction. No approval was obtained and no rows were copied. A zero price does not mean free.
+* Store each verified pack separately. No merging, conversion, range or unit-price inference. A 90-day window is a conservative display policy, not a guarantee of current availability. No public provider sync is enabled.
+
+## Reproducible local SHA-256 inventory
+
+- data/medicines.csv 77d65a198ddc1378bee5dec6aadd58c4148973c40a3b955feaac7d009482565d
+- data/india.json be3d5bba995c291b67065420762f9db2324365bd93c3d28b4ab7d7f9d60682e3
+- web/handwriting.json a04afc9bb0b6ebf38cb1435a9c6978699950d7c57766d36bf33e629d0c3b4c96
+- docs/rxhandbd-counts.json 741b8cfa5edcb4dc2992cd38b68721b4e5e751b711c3fb7284b828f77f54f542

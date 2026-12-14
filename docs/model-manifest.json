@@ -1,0 +1,103 @@
+{
+  "sample": "Four reused word crops from one bilingual page. Regression only.",
+  "cpu": "Intel Core i5-10210U",
+  "order": [
+    "Azee",
+    "Dolo 650",
+    "Pan",
+    "Tusq"
+  ],
+  "installed": [
+    {
+      "checkpoint": "medicine_ocr_best",
+      "files": {
+        "config.json": "9d3995075a55c756149450659d20f88823aebed42f4a44f28bbf2fcb68e28181",
+        "generation_config.json": "e5782d2a1be1f7cb7b55875144460ae2cb6038d9dfd7494fbb8232c021e8cc86",
+        "model.safetensors": "b389ddff73c4fcb6faa48196ad69d22096c8479df45b5c0f6f03d738a940fe7c",
+        "processor_config.json": "e05d968924f3c49b1bffa0dbd9447e02754999778d47d6784b0bfc37d57da033",
+        "tokenizer.json": "a5f7074835991a61754382f4f4872fb6220c28cdc6120fdca6560dbcb9fe861c",
+        "tokenizer_config.json": "467693d29a3a5847f198622a4b04c6cc2e02ab410aad29e1f9fcb09e601beae9",
+        "training_history.json": "4673b7949ec2d056656a0f7d2dd16c8fae88468a0ce27bee87d73852f7cb2d18"
+      },
+      "platform": "x86_64",
+      "threads": "2",
+      "device": "cpu",
+      "peak_rss_kib": 644528,
+      "cold_seconds": 24.693,
+      "warm_seconds": [
+        0.969,
+        1.263,
+        2.689,
+        1.155
+      ],
+      "raw": {
+        "examples": 4,
+        "exact_match": 0.0,
+        "cer": 0.8947368421052632,
+        "wer": 1.0
+      }
+    },
+    {
+      "checkpoint": "epoch3",
+      "files": {
+        "config.json": "4fdc59e1bad9ae31cf3d944ef1341fe8d75a72aa490cf98d070bae36e69dcf5e",
+        "generation_config.json": "0fe0e540a5469df459fa3300e2b654fa49e7459646a09c8b450f46c7bd26147b",
+        "merges.txt": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+        "model.safetensors": "590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e",
+        "preprocessor_config.json": "96fd208e04b8eb30aace1a1d9188a82fdc0001281f4032788f8e357a52d1a847",
+        "special_tokens_map.json": "8293ae960b0a0852d4d3813118030a1149a3ed9fe37bc2e1e7b3c2e62eb2d4b7",
+        "tokenizer.json": "2bb1a22cfbe25b8e5a232b7fc4d7fc5073923b45724a5f813b00811bb6620f66",
+        "tokenizer_config.json": "3bd510d03876a11710babb62c6634f7a498ca5ef76c23f3749b8bd8d00391b1b",
+        "vocab.json": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e"
+      },
+      "platform": "x86_64",
+      "threads": "2",
+      "device": "cpu",
+      "peak_rss_kib": 1752560,
+      "cold_seconds": 49.356,
+      "warm_seconds": [
+        7.23,
+        19.912,
+        20.167,
+        22.751
+      ],
+      "raw": {
+        "examples": 4,
+        "exact_match": 0.25,
+        "cer": 0.3684210526315789,
+        "wer": 0.8
+      }
+    },
+    {
+      "checkpoint": "medicine_ocr_validation_preview",
+      "files": {
+        "config.json": "4fdc59e1bad9ae31cf3d944ef1341fe8d75a72aa490cf98d070bae36e69dcf5e",
+        "generation_config.json": "0fe0e540a5469df459fa3300e2b654fa49e7459646a09c8b450f46c7bd26147b",
+        "merges.txt": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+        "model.safetensors": "f36eef679d55778cb7c4512b704e887863cb9c5f94f05351089edbd8188e5bda",
+        "preprocessor_config.json": "96fd208e04b8eb30aace1a1d9188a82fdc0001281f4032788f8e357a52d1a847",
+        "special_tokens_map.json": "8293ae960b0a0852d4d3813118030a1149a3ed9fe37bc2e1e7b3c2e62eb2d4b7",
+        "tokenizer.json": "2bb1a22cfbe25b8e5a232b7fc4d7fc5073923b45724a5f813b00811bb6620f66",
+        "tokenizer_config.json": "3bd510d03876a11710babb62c6634f7a498ca5ef76c23f3749b8bd8d00391b1b",
+        "vocab.json": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e"
+      },
+      "platform": "x86_64",
+      "threads": "2",
+      "device": "cpu",
+      "peak_rss_kib": 1683528,
+      "cold_seconds": 346.251,
+      "warm_seconds": [
+        39.902,
+        9.624,
+        12.634,
+        18.684
+      ],
+      "raw": {
+        "examples": 4,
+        "exact_match": 0.25,
+        "cer": 0.3157894736842105,
+        "wer": 0.6
+      }
+    }
+  ]
+}
