@@ -4,3 +4,4 @@ transformers==5.24.1
 sentencepiece==0.2.1
 Pillow>=10,<13
 rapidfuzz>=3.9,<4
+numpy>=1.26,<3

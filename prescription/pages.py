@@ -47,7 +47,7 @@ def preview(im, words=()):
 def _poppler(*args):
     # prlimit applies before exec, without preexec_fn inside the threaded server.
     return subprocess.run(["prlimit", "--as=805306368", "--cpu=12", "--fsize=25165824",
-                           "--", *args], timeout=16, check=True, stderr=subprocess.DEVNULL,
+                           "--", *args], timeout=40, check=True, stderr=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}).stdout
 
 

@@ -1,0 +1,24 @@
+{
+  "train": {
+    "csv_sha256": "25a24a1d3fd86985a705731662c5e6a3436d1e8afaa652c3c45d57fa24d90120",
+    "images": 4463,
+    "exact": 1456,
+    "trimmed": 1440,
+    "casefold": 1278
+  },
+  "test": {
+    "csv_sha256": "267213338d700579b1a8242aefafed86ae452163029826cebe4dc4af2c8c2cbb",
+    "images": 1115,
+    "exact": 496,
+    "trimmed": 496,
+    "casefold": 449
+  },
+  "total": {
+    "rows": 5578,
+    "raw": 1787,
+    "trimmed": 1769,
+    "casefold": 1540,
+    "normalized": 1539,
+    "casefold_without_trim": 1559
+  }
+}

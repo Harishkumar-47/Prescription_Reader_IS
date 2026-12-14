@@ -129,3 +129,12 @@ def test_price_source_and_family(app,tmp_path):
     d["prices"][0]["amount"]=25
     with pytest.raises(ValueError):
         catalog.sync(app.store,json.dumps(d).encode())
+
+
+def test_page_runner(app,tmp_path):
+    from scripts.run_pages import analyze
+    path=tmp_path/"page.png"
+    example().save(path)
+    report=analyze(app,[dict(image=str(path))])[0]
+    assert len(report["predictions"])==2
+    assert all(not r["accepted"] and r["product_id"]=="in-crocin-650" for r in report["predictions"])

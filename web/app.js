@@ -14,7 +14,7 @@ function field(parent,title,type="text",value=""){
   const f=el(el(parent,"label",title),"input"); f.type=type; f.value=value; return f;
 }
 async function api(path,payload,signal){
-  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(240000)]):AbortSignal.timeout(30000)};
+  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(30000)};
   if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const r=await fetch(path,options);
   const result=await r.json();
@@ -23,12 +23,14 @@ async function api(path,payload,signal){
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
+let revision=0;
 let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
   for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
   $("cancel").hidden=!flag;
+  $("sample").disabled=flag;
 }
 function stop(){
   job?.abort(); job=null;busy(false);msg("Cancelled. Completed readings are retained.");
@@ -42,7 +44,7 @@ async function work(fn){
 function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
 async function load(files){
   return work(async signal=>{
-    pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    revision++;pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
     $("files").value=$("camera").value="";
@@ -76,7 +78,9 @@ for(const event of ["dragover","dragleave","drop"])window.addEventListener(event
 window.addEventListener("paste",e=>{if(location.pathname==="/"&&e.clipboardData.files.length)load(Array.from(e.clipboardData.files))});
 $("sample").onclick=async()=>{
   try{
+    const previous=revision;
     const data=await api("/handwriting.json"),s=data[example++%data.length];
+    if(previous!==revision)return;
     await load([new Blob([Uint8Array.from(atob(s.data),v=>v.charCodeAt(0))])]);
   }catch(e){msg(e.message)}
 };
@@ -140,12 +144,14 @@ $("read").onclick=()=>work(async signal=>{
 });
 $("analyze").onclick=()=>work(async signal=>{
   let errors=0,last="",count=0;
-  items=items.filter(a=>a.source==="manual");active=null;cards();
+  active=null;cards();
   for(let i=0;i<pages.length;i++){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
       const {regions,mode}=await api("/api/locate",{image:jpeg(pages[i].c)},signal);
       signal.throwIfAborted();
+      // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
+      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual");
       for(const [n,box] of regions.entries()){
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
         try{items.push(await read(i,box,mode,signal));count++}
@@ -205,7 +211,9 @@ function details(row,n){
     el(f,"h3","Sources");
     const seen=new Set();
     for(const s of Object.values(row.product?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
-    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | "))))if(/^https:\/\//.test(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
+      if(URL.canParse(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
+    }
   }else el(f,"p","User correction only. No verified product information attached.");
   d.onclose=()=>{if(items.includes(row))$("cards").children[n]?.focus()};
   $("back").onclick=()=>d.close();d.showModal();d.scrollTop=0;
