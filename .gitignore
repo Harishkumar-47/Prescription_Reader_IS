@@ -23,3 +23,8 @@ prescription_ai_model.zip
 .agents/
 .aws/
 repository/
+
+node_modules/
+test-results/
+playwright-report/
+data/private/
