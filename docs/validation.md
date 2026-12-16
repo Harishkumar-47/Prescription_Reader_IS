@@ -37,3 +37,5 @@ The new seeded intake (42, all four available crops) exercised the page, line pr
 No identity acceptance. No full-page p95 estimate. Protect against plausible but wrong short readings and investigate digit confusions before increasing coverage. No evidence of improved handwriting accuracy. Synthetic layout regressions changed from 1 to 3 proposals for three bordered entries, 3 to 6 for six two-column entries and 16 to 20 for twenty entries. These counts do not measure real detection recall.
 
 Frontend smoke and JavaScript syntax checks passed. Playwright extension connection timed out, local socket creation was denied and the offline npm cache lacked the runner. Browser suites and current screenshots remain unverified. Earlier screenshots and CI apply only to the older version.
+
+Final local run on 664d3a8 passed all 160 Python tests with two SWIG deprecation warnings in 290.72 seconds. A prior run hit a 40-second pdfinfo timeout. The isolated PDF and study retry passed 7/7 and the full rerun passed with processor limits unchanged.
