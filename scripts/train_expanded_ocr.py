@@ -30,7 +30,12 @@ def optimizer_groups(model):
 
 
 def validate_manifest(splits):
+    from PIL import Image, ImageOps
+    if set(splits)-{"train","validation","test"}:
+        raise ValueError("Keep calibration and locked final pages outside training")
     seen = set()
+    files = {}
+    owners = {}
     for split in ("train", "validation", "test"):
         if not splits.get(split):
             raise ValueError(f"Missing or empty {split} split.")
@@ -41,8 +46,24 @@ def validate_manifest(splits):
             if not digest or digest in seen:
                 raise ValueError("Missing pixel audit or duplicate image across/within splits.")
             seen.add(digest)
+            if row.get("locked") or row.get("split") in ("final","calibration") or (row.get("synthetic") and split!="train"):
+                raise ValueError("Forbidden partition or synthetic leakage")
+            for field in ("patient","prescription","page","doctor","clinic","original","source_id","writer_id"):
+                if row.get(field) and owners.setdefault((field,row[field]),split)!=split:
+                    raise ValueError("Cross-partition group "+field)
             if not Path(row["image"]).is_file():
                 raise ValueError(f"Missing image: {row['image']}")
+
+            path=Path(row["image"])
+            raw=hashlib.sha256(path.read_bytes()).hexdigest()
+            with Image.open(path) as im:
+                rgba=ImageOps.exif_transpose(im).convert("RGBA")
+                rgb=Image.alpha_composite(Image.new("RGBA",rgba.size,"white"),rgba).convert("RGB")
+                pixels=hashlib.sha256(str(rgb.size).encode()+rgb.tobytes()).hexdigest()
+            if pixels!=digest or raw!=row.get("sha256",raw) or raw in files:
+                raise ValueError("Changed or duplicate file. Rebuild the manifest.")
+            files[raw]=pixels
+    return hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
 
 
 def accumulation_window(step, batches, accumulation):
@@ -91,7 +112,7 @@ def main():
     manifest_bytes = args.manifest.read_bytes()
     digest = hashlib.sha256(manifest_bytes).hexdigest()
     splits = json.loads(manifest_bytes)
-    validate_manifest(splits)
+    fingerprint=validate_manifest(splits)
     output = args.output.resolve()
     recovery = output / "last_state.pt"
     best_dir = output / "best_model"
@@ -155,7 +176,8 @@ def main():
         return 0.1+0.9*0.5*(1+math.cos(math.pi*min(1, (step-warmup)/max(1, steps-warmup))))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
     scaler = torch.amp.GradScaler("cuda")
-    settings = {"model": MODEL_ID, "manifest_sha256": digest, "epochs": args.epochs,
+    settings = {"files_sha256":fingerprint, "trainer_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                "model": MODEL_ID, "manifest_sha256": digest, "epochs": args.epochs,
                 "loss_alignment": "encoder_decoder_unshifted_v1",
                 "batch_size": args.batch_size, "accumulation": args.accumulation, "seed": args.seed}
     history, best, best_epoch, stale, start_epoch = [], float("inf"), None, 0, 1
@@ -252,8 +274,9 @@ def main():
     del optimizer, scheduler, model
     torch.cuda.empty_cache()
     model = VisionEncoderDecoderModel.from_pretrained(best_dir, local_files_only=True).to(device)
+    # The historical test key is a development partition only.
     readings = evaluate("test")
-    report = {"model_id": MODEL_ID, "best_epoch": best_epoch,
+    report = {"partition":"development evaluation only", "model_id": MODEL_ID, "best_epoch": best_epoch,
               "selection": "mean validation CER across sources; no test-based selection",
               "test": grouped_scores(readings, "evaluation_group"),
               "prediction_type": "raw OCR, case-insensitive; no fuzzy correction",

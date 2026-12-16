@@ -51,3 +51,60 @@ def test_vocabulary(tmp_path):
         f.writestr("Test_Labels.csv","Images,Text\nd,Name\n")
     result=audit(z)
     assert result["total"]==dict(rows=4,raw=3,casefold=1,casefold_without_trim=2,trimmed=2,normalized=1)
+
+
+def test_research_contract_and_false_extraction():
+    from scripts.calibrate import calibrate
+    from scripts.page_metrics import eligible
+    truth=dict(box=[0,0,40,20],product_id="P",text="Example",dose=None,strength="1.5 mg",form="tablet")
+    pred=dict(truth,options=["P"],status="candidate identified",dose="5 ml",raw_text="Example")
+    page=dict(id="x",doctor="d",truth=[truth],predictions=[pred],versions={"models":{"primary":{"sha256":"a"}},"catalog":"b"})
+    assert eligible(pred)
+    assert not eligible(dict(pred,options=["P","S"]))
+    with pytest.raises(ValueError):
+        calibrate([dict(page,split="final")])
+    result=calibrate([dict(page,split="calibration",vocabulary="familiar")])
+    assert not result["eligible"]
+    score=result["report"]["groups"]["vocabulary=familiar"]
+    assert score["false_extractions"]["dose"]==1
+    assert score["top1"]["value"]==score["top3"]["value"]==1
+
+
+def test_seed_and_changed_pixels(tmp_path):
+    from scripts.run_pages import sample
+    from scripts.train_expanded_ocr import validate_manifest
+    import hashlib
+    rows={}
+    for i,split in enumerate(["train","validation","test"]):
+        im=Image.new("RGB",(10,10),(i,30,50))
+        path=tmp_path/(split+".png")
+        im.save(path)
+        rows[split]=[dict(image=str(path),text="example",pixel_sha256=hashlib.sha256(str(im.size).encode()+im.tobytes()).hexdigest(),
+                          sha256=hashlib.sha256(path.read_bytes()).hexdigest())]
+    assert validate_manifest(rows)
+    assert sample(tmp_path,9,2)==sample(tmp_path,9,2)
+    with pytest.raises(ValueError):
+        validate_manifest(dict(rows,final=[]))
+    Image.new("RGB",(10,10),"red").save(path)
+    with pytest.raises(ValueError,match="Changed"):
+        validate_manifest(rows)
+
+
+def test_locked_final_rejects_changed_pages_and_shared_doctors(tmp_path):
+    import hashlib
+    import pytest
+    from scripts.run_pages import verify_final, pipeline_hash, DECISION
+    image=tmp_path/"sample"
+    image.write_bytes(b"same")
+    row=dict(split="final",locked=True,country="IN",doctor="new",truth=[],image=str(image),
+             sha256=hashlib.sha256(image.read_bytes()).hexdigest())
+    digest=hashlib.sha256(b"manifest").hexdigest()
+    policy=dict(pipeline=pipeline_hash(),decision=DECISION,doctors=["old"])
+    verify_final([row],b"manifest",digest,policy)
+    with pytest.raises(ValueError,match="locked"):
+        verify_final([row],b"changed",digest,policy)
+    with pytest.raises(ValueError,match="doctor"):
+        verify_final([dict(row,doctor="old")],b"manifest",digest,policy)
+    image.write_bytes(b"changed")
+    with pytest.raises(ValueError,match="changed"):
+        verify_final([row],b"manifest",digest,policy)

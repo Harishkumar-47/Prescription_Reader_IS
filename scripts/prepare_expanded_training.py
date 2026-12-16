@@ -46,6 +46,7 @@ def clean_rows(rows):
             rgba = ImageOps.exif_transpose(image).convert("RGBA")
             rgb = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
             digest = hashlib.sha256(str(rgb.size).encode() + rgb.tobytes()).hexdigest()
+        row["sha256"] = hashlib.sha256(Path(row["image"]).read_bytes()).hexdigest()
         row["pixel_sha256"] = digest
         grouped[digest].append(row)
     kept, removed = [], []

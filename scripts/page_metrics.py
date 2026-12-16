@@ -3,6 +3,8 @@ import argparse
 from collections import defaultdict
 import json
 import math
+import random
+import re
 from pathlib import Path
 import sys
 
@@ -10,7 +12,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from scripts.evaluate import metrics
 
 FIELDS=("ingredients","strength","form","release","product_id","dose","frequency","duration","route")
-GROUPS=("vocabulary","writer","clinic","country","style","quality","source")
+GROUPS=("vocabulary","writer","clinic","country","style","quality","source","script","catalog_coverage")
 GATES=dict(precision_lower=.95, coverage=.5, item_recall=.65, minimum_truth=200)
 
 
@@ -51,6 +53,38 @@ def correct(t,p):
                 all(p.get(k)==t[k] for k in FIELDS[:4] if t.get(k) is not None))
 
 
+DECISION="exact-structured-v1"
+
+
+def eligible(prediction):
+    """Fixed rule tested on calibration only. No user selection or fuzzy score."""
+    return bool(prediction.get("product_id") and prediction.get("status")=="candidate identified"
+                and prediction.get("options")==[prediction["product_id"]]
+                and prediction.get("strength") and prediction.get("form")
+                and not prediction.get("error"))
+
+
+def clustered(pages):
+    writers=defaultdict(list)
+    for page in pages:
+        if not page.get("doctor"):
+            return None
+        writers[page["doctor"]].extend(pair(page["truth"],page["predictions"]))
+    if len(writers)<5:
+        return None
+    counts=[(sum(correct(t,p) for t,p in group),sum(bool(t.get("product_id")) for t,p in group))
+            for group in writers.values()]
+    rng=random.Random(42)
+    estimates=[]
+    for _ in range(1000):
+        samples=rng.choices(counts,k=len(counts))
+        denominator=sum(d for n,d in samples)
+        if denominator:
+            estimates.append(sum(n for n,d in samples)/denominator)
+    estimates.sort()
+    return [estimates[int(q*(len(estimates)-1))] for q in (.025,.975)] if estimates else None
+
+
 def score(groups):
     rows=[r for g in groups for r in g]
     total=sum(bool(t) for t,p in rows)
@@ -65,8 +99,19 @@ def score(groups):
                 acceptance_coverage=rate(accepted,decisions),abstention=rate(decisions-accepted,decisions),
                 wrong_or_unsupported=accepted-good,item_recall=rate(good,labeled),
                 unknown_truth=total-labeled,
-                entire_page=rate(sum(all(correct(t,p) and all(t[k]==p.get(k) for k in FIELDS if t.get(k) is not None)
+                entire_page=rate(sum(all(correct(t,p) and all(t[k]==p.get(k) for k in FIELDS if k in t)
                                          for t,p in g) for g in groups),len(groups)))
+    labeled_rows=[(t,p) for t,p in rows if t.get("product_id")]
+    report["top1"]=rate(sum(t["product_id"]==p.get("product_id") for t,p in labeled_rows),labeled)
+    report["top3"]=rate(sum(t["product_id"] in p.get("options",[])[:3] for t,p in labeled_rows),labeled)
+    report["candidate_coverage"]=rate(sum(bool(p.get("candidate")) for t,p in rows),decisions)
+    report["false_extractions"]={k:sum(t.get(k) is None and bool(p.get(k)) for t,p in rows if k in t)
+                                 for k in FIELDS[1:]}
+    report["unreadable_truth"]=sum(bool(t.get("unreadable")) for t,p in rows)
+    report["out_of_catalog_suggestions"]=sum(t.get("in_catalog") is False and bool(p.get("candidate")) for t,p in rows)
+    for key,pattern in [("digits",r"\d+(?:\.\d+)?"),("units",r"mg|mcg|ml|g|%")]:
+        selected=[(t,p) for t,p in rows if t.get("strength")]
+        report[key+"_errors"]=rate(sum(re.findall(pattern,t["strength"].lower())!=re.findall(pattern,(p.get("strength") or "").lower()) for t,p in selected),len(selected))
     report["fields"]={}
     for k in FIELDS:
         known=[(t,p) for t,p in rows if t.get(k) is not None]
@@ -87,9 +132,17 @@ def evaluate(data):
             raise ValueError("Expected unique real pages")
         ids.add(page["id"])
         pairs=pair(page["truth"],page["predictions"])
+        if page.get("error") or page.get("truncated"):
+            pairs.append(({},{}))
         for key in GROUPS:
             groups[key+"="+str(page.get(key,"unknown"))].append(pairs)
-    return {"gates":GATES,"groups":{k:score(v) for k,v in groups.items()}}
+    times=sorted(p["seconds"] for p in data if "seconds" in p)
+    return {"gates":GATES,"decision":DECISION,"intake":len(data),
+            "failed":sum(bool(p.get("error")) for p in data),
+            "latency_seconds":{str(q):times[math.ceil(q*len(times))-1] for q in (.5,.95)} if times else None,
+            "peak_kib":max((p.get("peak_kib",0) for p in data),default=0),
+            "doctor_clustered_recall95":clustered(data),
+            "groups":{k:score(v) for k,v in groups.items()}}
 
 
 if __name__=="__main__":
