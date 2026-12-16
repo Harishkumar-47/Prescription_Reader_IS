@@ -58,7 +58,7 @@ class Workspace:
                 im=pages.image(pages.decode(value))
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
-                return self.read(value,payload.get("pdf",""),im)
+                return self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True)
             if path=="/api/recognize":
                 return self.app.pipeline.read_region(value,"handwriting_demo")
             if path=="/api/detect":
@@ -67,11 +67,11 @@ class Workspace:
         finally:
             self.processing.release()
 
-    def read(self,value,pdf,im=None):
+    def read(self,value,pdf,im=None, *, name_only=False):
         units=[value]
         if im is not None:
             chips=pages.word_crops(im)
-            units=[value] if len(chips)==1 else [pages.encoded(chip) for chip in chips]
+            units=[value] if len(chips)==1 or (name_only and chips) else [pages.encoded(chip) for chip in chips]
         def transcribe(reader):
             return " ".join(reader.predict(chip)[0] for chip in units)
         raw=transcribe(self.app.recognizer)
@@ -80,14 +80,17 @@ class Workspace:
         if pdf:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
-        if verifier and row["candidate"]:
+        if verifier and units and (row["candidate"] or row["fields"].get("form") or name_only):
             second=transcribe(verifier)
             row["secondary"]=second
             if norm(second)!=norm(raw):
-                row.update(status="unreadable",candidate=None,information=None,product=None,options=[],
+                # A layout hint may keep a nearby mark grouped for review.
+                # It must never become a confirmed field or a product match.
+                row["form_hint"]=bool(row["fields"].get("form"))
+                row.update(status="unreadable",suggestion=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement",fields={},field_review=[])
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
         row.update(versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()),
-                   word_count=len(units))
+                   name_only=name_only,word_count=len(units))
         return row

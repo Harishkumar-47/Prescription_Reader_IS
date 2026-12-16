@@ -112,12 +112,12 @@ function reviewGroups(rows){
     const b=row.box;
     let parent;
     if(b && row.source==="line proposals" && !row.separate && !row.correction &&
-       !row.selection && !row.product && !row.fields?.form?.length && !row.fields?.strength?.length){
+       !row.selection && !row.product && !row.form_hint && !row.fields?.form?.length && !row.fields?.strength?.length){
       const schedule=/^(?:[01½¼¾]+(?:\s*[-–+/]\s*[01½¼¾]+){1,3}|bd|bid|tds|tid|od|sos|daily)$/i.test(row.raw_text?.trim());
       if(schedule || (!row.candidate && !row.options?.length)){
         const possible=groups.filter(({item,notes})=>{
           const a=item.box;
-          if(!a || notes.length || item.page!==row.page || !item.fields?.form?.length)return false;
+          if(!a || notes.length || item.page!==row.page || !(item.fields?.form?.length||item.form_hint))return false;
           const gap=(b.y-a.y-a.h)/a.h, indent=(b.x-a.x)/a.w;
           return gap>=-.3 && gap<=.55 && b.y>a.y && b.h<=1.25*a.h &&
             b.x+b.w<=a.x+1.22*a.w && (schedule ? indent>=-.05 :
@@ -144,7 +144,7 @@ function draw(){
   if(selection)outline(selection,"#165dcc");
 }
 function show(i){
-  index=i;selection=editing=anchor=null;$("crop").hidden=true;canvas.classList.remove("edit");
+  index=i;$("nameOnly").checked=false;selection=editing=anchor=null;$("crop").hidden=true;canvas.classList.remove("edit");
   $("page").textContent="Page "+(i+1)+" of "+pages.length;draw();
 }
 $("prev").onclick=()=>show(Math.max(0,index-1));
@@ -174,7 +174,7 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointercancel=canvas.onpointerup=()=>anchor=null;
 inputs.forEach(f=>f.oninput=()=>{selection=Object.fromEntries(coords.map((k,i)=>[k,Number(inputs[i].value)]));draw()});
-$("manual").onclick=()=>{editing=null;select({x:0,y:0,w:canvas.width,h:canvas.height})};
+$("manual").onclick=()=>{editing=null;$("nameOnly").checked=false;select({x:0,y:0,w:canvas.width,h:canvas.height})};
 $("clear").onclick=()=>show(index);
 $("cancel").onclick=stop;
 async function read(i,box,source,signal){
@@ -183,7 +183,7 @@ async function read(i,box,source,signal){
   const cut=document.createElement("canvas");cut.width=w;cut.height=h;
   cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:jpeg(cut),pdf},signal);
+  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:source==="manual"&&$("nameOnly").checked},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
   return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
@@ -235,7 +235,11 @@ function cards(){
     el(b,"em","Page "+row.page+" · "+row.status);
     el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
-    el(b,"span","Read · "+(row.raw_text||"No readable text"));
+    if(row.reason==="checkpoint disagreement"){
+      el(b,"span","Readings disagree · check the name");
+      el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
+      el(b,"span","Second OCR · "+(row.secondary||"Unreadable"));
+    }else el(b,"span","Read · "+(row.raw_text||"No readable text"));
     for(const note of notes){
       el(b,"span","Possible instructions · check the handwriting");
       preview(b,note);
@@ -275,7 +279,7 @@ function details(row,n){
       note.separate=true;d.close();cards();draw();
     });
   }
-  button(evidence,"Recrop and retry",()=>{d.close();editing=row;select({...row.box});canvas.focus()});
+  button(evidence,"Recrop and retry",()=>{d.close();editing=row;$("nameOnly").checked=!!row.name_only;select({...row.box});canvas.focus()});
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
   if(row.options?.length&&!row.correction){
     el(f,"h3","Explicit product choice · unverified");

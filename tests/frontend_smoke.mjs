@@ -47,3 +47,9 @@ for(const change of [{fields:{form:["tablet"]}},{fields:{strength:["10 mg"]}},
 }
 assert.equal(separate([rows[2],{...rows[3],raw_text:"1-0-1"}])[0].notes.length,1);
 console.log("Instruction grouping and manual separation passed");
+ctx.conflict={...rows[0],form_hint:true,fields:{},raw_text:"First",secondary:"Second",
+  status:"unreadable",reason:"checkpoint disagreement"};
+vm.runInContext('items=[conflict,{...rows[1],separate:false}];cards()',ctx);
+assert.equal(nodes.cards.children.length,1);
+const labels=nodes.cards.children[0].children.map(child=>child.textContent);
+assert.ok(labels.includes("First OCR · First")&&labels.includes("Second OCR · Second"));

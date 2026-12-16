@@ -277,3 +277,33 @@ def test_history_keeps_possible_instructions_out_of_dose(app):
     assert saved[0]["evidence"]["fields"]=={}
     with pytest.raises(ValueError):
         call(token,"save",consent=True,items=[dict(item,possibleInstructions="invalid")])
+
+
+def test_unknown_form_line_also_gets_second_reading(app):
+    app.recognizer.predict=lambda _:("Tablet Exampleunknown",b"")
+    app.pipeline.verifier=SimpleNamespace(predict=lambda _:("Tablet Differentunknown",b""))
+    row=app.workspace.read("", "")
+    assert row["raw_text"]=="Tablet Exampleunknown"
+    assert row["secondary"]=="Tablet Differentunknown"
+    assert row["reason"]=="checkpoint disagreement" and row["form_hint"]
+    assert not row["fields"] and not row["candidate"] and not row["product"]
+
+
+def test_manual_name_preserves_disconnected_letters(app):
+    im=Image.new("RGB",(140,50),"white")
+    draw=ImageDraw.Draw(im)
+    for x in (10,55,100):
+        draw.rectangle((x,10,x+20,35),fill="black")
+    assert len(pages.word_crops(im))==3
+    calls=[]
+    def read(value):
+        calls.append(value)
+        return "Unknownword",b""
+    app.recognizer.predict=read
+    app.pipeline.verifier=SimpleNamespace(predict=read)
+    data=pages.encoded(im)
+    result=app.workspace.dispatch("/api/read",dict(image=data,name_only=True),"")
+    assert calls==[data,data] and result["word_count"]==1
+    assert result["candidate"] is None and result["secondary"]=="Unknownword"
+    with pytest.raises(ValueError,match="Multiple lines"):
+        app.workspace.dispatch("/api/read",dict(image=pages.encoded(example()),name_only=True),"")
