@@ -238,3 +238,27 @@ def test_limit_is_reported(app,monkeypatch):
     monkeypatch.setattr(pages,"lines",lambda _:list(range(101)))
     result=pages.locate(app.pipeline,pages.encoded(example()))
     assert result["truncated"] and len(result["regions"])==100
+
+
+def test_upgrade_legacy_tusq_family_preserves_local_state(app):
+    seed = (app.root / "data/india.json").read_bytes()
+    product = next(p for p in json.loads(seed)["products"] if p["id"] == "in-tusq-dx-liquid")
+    old = dict(product)
+    del old["family"]
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET identity=?, enabled=0 WHERE id=?",
+                   (json.dumps(old, sort_keys=True), product["id"]))
+    for _ in range(2):
+        Application(app.root, recognizer=app.recognizer)
+    with app.store.connect() as db:
+        identity, enabled = db.execute("SELECT identity,enabled FROM product WHERE id=?",
+                                       (product["id"],)).fetchone()
+        assert json.loads(identity) == product and enabled == 0
+        old["strength"] = "conflicting value"
+        db.execute("UPDATE product SET identity=? WHERE id=?",
+                   (json.dumps(old, sort_keys=True), product["id"]))
+    with pytest.raises(ValueError, match="Rejected reference update"):
+        catalog.sync(app.store, seed)
+    with app.store.connect() as db:
+        assert json.loads(db.execute("SELECT identity FROM product WHERE id=?",
+                                     (product["id"],)).fetchone()[0]) == old

@@ -64,6 +64,15 @@ def sync(store, raw):
                 require(all(isinstance(v,str) and v.strip() for v in [item["brand"],item["form"],item["id"],*item.get("aliases",[])]))
                 require(all(isinstance(item.get(k,""),str) for k in ("release","strength","route","family","manufacturer")))
                 require(isinstance(item["composition"],dict))
+                # Older installations predate the TUSQ-Dx family label. Match
+                # the entire previous identity and keep the local enabled flag.
+                if item["id"] == "in-tusq-dx-liquid" and item.get("family") == "Tusq":
+                    previous = dict(item)
+                    del previous["family"]
+                    db.execute(
+                        "UPDATE product SET identity=? WHERE id=? AND source_id=? AND brand=? AND identity=?",
+                        (dumps(item), item["id"], item["source"], item["brand"], dumps(previous)),
+                    )
                 insert(db,"product","id=?", [item["id"],item["source"],item["brand"],dumps(item)])
                 for name,strength in item["composition"].items():
                     require(name and isinstance(strength,str) and strength.strip())
