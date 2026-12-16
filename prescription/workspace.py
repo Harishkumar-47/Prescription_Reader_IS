@@ -22,6 +22,18 @@ class Workspace:
         if names.exists():
             self.versions["reference"]=hashlib.sha256(names.read_bytes()).hexdigest()
 
+    def readiness(self):
+        from prescription.artifacts import checkpoint_ready
+        from prescription.recognizer import Recognizer,missing_dependencies
+        states={}
+        for key,reader in (("primary",self.app.recognizer),("secondary",self.app.pipeline.verifier)):
+            if isinstance(reader,Recognizer):
+                installed=(checkpoint_ready(reader.model_path) and not missing_dependencies()
+                           and len(list(reader.model_path.glob("*.safetensors")))==1)
+                states[key]=dict(folder=reader.model_path.name,sha256=reader.digest,
+                                 state="loaded" if reader.digest else "installed" if installed else "unavailable")
+        return states
+
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
@@ -46,7 +58,7 @@ class Workspace:
                 im=pages.image(pages.decode(value))
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
-                return self.read(value,payload.get("pdf",""))
+                return self.read(value,payload.get("pdf",""),im)
             if path=="/api/recognize":
                 return self.app.pipeline.read_region(value,"handwriting_demo")
             if path=="/api/detect":
@@ -55,20 +67,27 @@ class Workspace:
         finally:
             self.processing.release()
 
-    def read(self,value,pdf):
-        raw,_=self.app.recognizer.predict(value)
+    def read(self,value,pdf,im=None):
+        units=[value]
+        if im is not None:
+            chips=pages.word_crops(im)
+            units=[value] if len(chips)==1 else [pages.encoded(chip) for chip in chips]
+        def transcribe(reader):
+            return " ".join(reader.predict(chip)[0] for chip in units)
+        raw=transcribe(self.app.recognizer)
         row=catalog.resolve(self.app.store,self.app.matcher,raw)
-        row.update(versions=self.versions)
-        norm=lambda s:" ".join(s.split()).casefold()
+        norm=lambda s:" ".join(s.split()).casefold().rstrip(".,;:!?")
         if pdf:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
         if verifier and row["candidate"]:
-            second,_=verifier.predict(value)
+            second=transcribe(verifier)
             row["secondary"]=second
             if norm(second)!=norm(raw):
-                row.update(status="unreadable", candidate=None, information=None,product=None,
+                row.update(status="unreadable",candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement",fields={},field_review=[])
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
+        row.update(versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()),
+                   word_count=len(units))
         return row

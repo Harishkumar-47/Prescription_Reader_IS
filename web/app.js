@@ -23,12 +23,32 @@ async function api(path,payload,signal){
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
-let revision=0;
+let revision=0,excluded=[],unavailable=false;
+function overlaps(a,b){
+  if(!a||!b)return false;
+  const w=Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x));
+  const h=Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+  return w*h>.64*Math.min(a.w*a.h,b.w*b.h);
+}
+function readiness(models){
+  const list=Object.entries(models||{});
+  unavailable=list.some(([,m])=>m.state==="unavailable");
+  $("readiness").textContent=unavailable?"Model unavailable. Restore the configured checkpoint and restart.":list.map(([role,m])=>role+" · "+m.folder+" · "+(m.state==="installed"?"installed, first read loads weights":m.state)).join(" / ");
+  if(!job)busy(false);
+}
+function preview(parent,row){
+  const page=pages[row.page-1];if(!page||!row.box)return;
+  const {x,y,w,h}=row.box,im=el(parent,"canvas","","snippet");
+  im.width=w;im.height=h;im.setAttribute("aria-label","Original region on page "+row.page);
+  im.getContext("2d").drawImage(page.c,x,y,w,h,0,0,w,h);
+}
+
 let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
   for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
+  $("analyze").disabled=$("read").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
 }
@@ -44,7 +64,7 @@ async function work(fn){
 function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
 async function load(files){
   return work(async signal=>{
-    revision++;pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    revision++;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
     $("files").value=$("camera").value="";
@@ -104,7 +124,7 @@ $("rotate").onclick=()=>{
   const g=c.getContext("2d");g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(p.c,0,0);
   p.c=c;p.rotation=(p.rotation+90)%360;
   p.words=p.words.map(([x,y,r,b,t])=>[1-b,x,1-y,r,t]);
-  items=items.filter(a=>a.page!==index+1);show(index);cards();msg("Rotated page. Analyze again to update its readings.");
+  excluded=excluded.filter(a=>a.page!==index+1);items=items.filter(a=>a.page!==index+1);show(index);cards();msg("Rotated page. Analyze again to update its readings.");
 };
 function select(box){
   selection=box;$("crop").hidden=false;canvas.classList.add("edit");inputs.forEach((f,i)=>f.value=box[coords[i]]);draw();
@@ -135,24 +155,31 @@ async function read(i,box,source,signal){
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
   const result=await api("/api/read",{image:jpeg(cut),pdf},signal);
   signal.throwIfAborted();
+  if(result.versions?.models)readiness(result.versions.models);
   return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
 }
 $("read").onclick=()=>work(async signal=>{
   msg("Reading selection…");const item=await read(index,selection,"manual",signal);
-  if(editing&&items.includes(editing))items[items.indexOf(editing)]=item;else items.push(item);
+  item.originalBox=editing?.originalBox||editing?.box||item.box;
+  items=items.filter(r=>r!==editing&&(r.page!==item.page||!overlaps(r.box,item.box)));
+  excluded=excluded.filter(r=>r.page!==item.page||!overlaps(r.box,item.box));
+  items.push(item);
   active=item;show(index);cards();msg("Check the new reading.");
 });
 $("analyze").onclick=()=>work(async signal=>{
-  let errors=0,last="",count=0;
+  let errors=0,last="",count=0;const warnings=new Set();
   active=null;cards();
   for(let i=0;i<pages.length;i++){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
-      const {regions,mode}=await api("/api/locate",{image:jpeg(pages[i].c)},signal);
+      const {regions,mode,truncated,quality=[]}=await api("/api/locate",{image:jpeg(pages[i].c)},signal);
       signal.throwIfAborted();
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
-      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual");
+      if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
+      for(const hint of quality)warnings.add(hint);
+      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.correction||a.selection);
       for(const [n,box] of regions.entries()){
+        if([...items,...excluded].some(r=>r.page===i+1&&(overlaps(r.box,box)||overlaps(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
         try{items.push(await read(i,box,mode,signal));count++}
         catch(e){signal.throwIfAborted();errors++;last=e.message;items.push({box,page:i+1,source:mode,status:"unreadable",raw_text:"",fields:{},error:last})}
@@ -160,18 +187,28 @@ $("analyze").onclick=()=>work(async signal=>{
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  msg(errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region.");
+  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region."].join(" "));
 });
 function composition(row){
   const id=row.product?.identity;
   return id?Object.entries(id.composition).map(([k,v])=>k+" "+v).join(" + "):row.information?.generic_name;
 }
+$("undo").onclick=()=>{
+  const row=excluded.pop();if(!row)return;
+  items.push(row);active=row;show(row.page-1);cards();
+};
 function cards(){
+  $("undo").hidden=!excluded.length;
   $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
   items.forEach((row,n)=>{
     const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
     el(b,"em","Page "+row.page+" · "+row.status);
     el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
+    preview(b,row);
+    el(b,"span","Read · "+(row.raw_text||"No readable text"));
+    if(row.selection)el(b,"span","User choice · "+row.selection);
+    if(row.suggestion)el(b,"span","Similar spelling only · "+row.suggestion);
+    if(!row.product&&row.candidate)el(b,"span","Exact formulation unresolved");
     const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction)el(b,"span","User correction only");
@@ -190,15 +227,23 @@ function details(row,n){
   const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||"Check this region";
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
+  preview(evidence,row);
   if(row.secondary)el(evidence,"p","Second reading · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
   for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k+" · "+v.join(", ")+" (check)");
   button(evidence,"Recrop and retry",()=>{d.close();editing=row;select({...row.box});canvas.focus()});
-  const fix=field(f,"Correct name or choose a catalog label","text",row.correction||"");
+  button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
+  if(row.options?.length&&!row.correction){
+    el(f,"h3","Explicit product choice · unverified");
+    for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),()=>{
+      row.selection=id.id;cards();d.close();
+    });
+  }
+  const fix=field(f,"Correct transcription","text",row.correction||"");
   fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
-  button(f,"Confirm my correction",()=>{if(fix.value.trim()){row.correction=fix.value.trim().slice(0,100);cards();d.close()}});
+  button(f,"Confirm my correction",()=>{if(fix.value.trim()){row.selection=null;row.correction=fix.value.trim().slice(0,100);cards();d.close()}});
   if(!row.correction){
     const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
     el(f,"h3","General information · selected facts only");
@@ -229,7 +274,24 @@ async function init(){
   $("adminLink").hidden=user?.role!=="admin";
   if(user)$("accountLink").textContent=user.username;
   if(path==="/"){
-    session.names=(await api("/api/state")).medicines.map(r=>r.name);
+    const state=await api("/api/state");
+    readiness(state.readiness);
+    session.names=state.medicines.map(r=>r.name);
+    $("accountLink").onclick=e=>{
+      if(session.user||!pages.length)return;
+      e.preventDefault();
+      const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent="Keep this review open";
+      const name=field(f,"Username"),password=field(f,"Password · 12 characters minimum","password");
+      const error=el(f,"p");
+      for(const action of ["login","register"])button(f,action==="login"?"Sign in":"Register",async()=>{
+        try{
+          await account(action,{username:name.value,password:password.value});
+          session.user=(await account("me")).user;
+          $("accountLink").textContent=session.user.username;d.close();cards();
+        }catch(err){error.textContent=err.message}
+      });
+      $("back").onclick=()=>d.close();d.onclose=null;d.showModal();
+    };
     for(const d of session.doctors)el($("doctor"),"option",d.name+" · "+d.clinic).value=d.id;
     cards();return;
   }

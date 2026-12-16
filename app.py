@@ -33,7 +33,7 @@ class Application:
         self.model_available = recognizer is not None or checkpoint_ready(model_path)
         reference = load_reference(root / "data/medicines.csv")
         self.store = Store(root / "data/app", [])
-        self.store.import_reference(reference)
+        self.store.import_reference(reference,replace=True)
         self.recognizer = recognizer or Recognizer(model_path)
         self.detector = detector or OptionalDetector(root / "models/medicine_detector.pt")
         threshold = float(os.environ.get("PRESCRIPTION_MATCH_THRESHOLD", MATCH_THRESHOLD)) if match_threshold is None else match_threshold
@@ -52,6 +52,7 @@ class Application:
     def state(self):
         return {
             "model_available": self.model_available,
+            "readiness": self.workspace.readiness(),
             "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
             "medicines": self.store.reference_entries(),

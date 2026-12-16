@@ -85,7 +85,7 @@ def account(store, token, action, payload):
                 raise ValueError("Unknown doctor")
             rid=db.execute("INSERT INTO prescription(patient_id,doctor_id) VALUES(?,?)",(uid,doctor)).lastrowid
             for item in items:
-                evidence={k:item.get(k) for k in ("raw_text","secondary","page","box","fields","candidate","status","versions","field_review","pdf_check","dimensions","rotation","source","product_candidate")}
+                evidence={k:item.get(k) for k in ("raw_text","secondary","page","box","fields","candidate","status","versions","field_review","pdf_check","dimensions","rotation","source","product_candidate","selection","originalBox")}
                 encoded=json.dumps(evidence,allow_nan=False)
                 if len(encoded)>8192 or not isinstance(evidence["fields"],dict):
                     raise ValueError("Invalid evidence")

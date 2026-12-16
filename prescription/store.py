@@ -47,9 +47,11 @@ class Store:
         with self.connect() as db:
             return [r[0] for r in db.execute("SELECT name FROM medicines ORDER BY key")]
 
-    def import_reference(self, entries):
+    def import_reference(self, entries, *, replace=False):
         """Only the bundled/imported reference can authorize a match, not user notes."""
         with self.connect() as db:
+            if replace:
+                db.execute("DELETE FROM medicine_information")
             db.execute("DELETE FROM medicine_reference")
             for entry in entries:
                 key = normalize_name(entry["medicine_name"])
@@ -71,6 +73,14 @@ class Store:
         with self.connect() as db:
             db.row_factory = sqlite3.Row
             row = db.execute("SELECT r.name, r.generic_name, r.source AS name_source, i.ingredients, i.uses, i.dosage, i.precautions, i.source AS information_source FROM medicine_reference r LEFT JOIN medicine_information i USING(name_key) WHERE r.name_key=?", (normalize_name(name),)).fetchone()
+            if row and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source'").fetchone():
+                urls=set((row["name_source"] or "").split(" | ")+(row["information_source"] or "").split(" | "))
+                for meta,enabled in db.execute("SELECT metadata,enabled FROM source"):
+                    if not enabled and json.loads(meta)["url"] in urls:
+                        return None
+                for brand, in db.execute("SELECT brand FROM product WHERE enabled=0"):
+                    if normalize_name(name).split()[0]==normalize_name(brand):
+                        return None
         if row is None:
             return None
         result = {field: row[field] for field in INFORMATION_FIELDS if row[field]}

@@ -1,5 +1,6 @@
 """Lazy, offline-only inference using the user's actual TrOCR checkpoint."""
 
+import hashlib
 import base64
 import binascii
 import importlib.util
@@ -19,6 +20,7 @@ class Recognizer:
         self.lock = threading.Lock()
         self.model = None
         self.processor = None
+        self.digest = None
 
     def predict(self, encoded_image):
         if missing_dependencies():
@@ -46,10 +48,16 @@ class Recognizer:
             raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
         with self.lock:
             if self.model is None:
+                weights=sorted(self.model_path.glob("*.safetensors"))
+                if len(weights)!=1:
+                    raise RuntimeError("Expected one installed safetensors checkpoint.")
+                with weights[0].open("rb") as handle:
+                    digest=hashlib.file_digest(handle,"sha256").hexdigest()
                 self.processor = TrOCRProcessor.from_pretrained(str(self.model_path), local_files_only=True, use_fast=False)
-                self.model = VisionEncoderDecoderModel.from_pretrained(str(self.model_path), local_files_only=True)
+                model = VisionEncoderDecoderModel.from_pretrained(str(self.model_path), local_files_only=True,use_safetensors=True)
                 self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-                self.model.to(self.device).eval()
+                self.model=model.to(self.device).eval()
+                self.digest=digest
             pixels = self.processor(images=image, return_tensors="pt").pixel_values.to(self.device)
             with torch.inference_mode():
                 generated = self.model.generate(pixels, max_new_tokens=32, num_beams=1, do_sample=False)

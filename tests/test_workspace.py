@@ -33,7 +33,9 @@ def test_pages_and_read(app):
     w=app.workspace
     assert len(w.dispatch("/api/locate",{"image":data},"")["regions"])==2
     assert pages.lines(Image.new("RGB",(500,500),"white"))==[]
-    result=w.dispatch("/api/read",{"image":data,"pdf":"Different 50 mg"},"")
+    word=Image.new("RGB",(160,60),"white")
+    ImageDraw.Draw(word).text((5,4),"Sample",fill="black",font_size=32)
+    result=w.dispatch("/api/read",{"image":pages.encoded(word),"pdf":"Different 50 mg"},"")
     assert result["pdf_check"].startswith("mismatch")
     assert result["product"]["identity"]["id"]=="in-crocin-650"
     assert result["fields"]==dict(strength=["650 mg"],form=["tablet"],frequency=["BD"],duration=["5 days"])
@@ -135,6 +137,11 @@ def test_page_runner(app,tmp_path):
     from scripts.run_pages import analyze
     path=tmp_path/"page.png"
     example().save(path)
+    # One scripted OCR output per word, with known spacing.
+    im=Image.new("RGB",(500,200),"white")
+    for y in (20,100):
+        ImageDraw.Draw(im).text((30,y),"Sample",fill="black",font_size=30)
+    im.save(path)
     report=analyze(app,[dict(image=str(path))])[0]
     assert len(report["predictions"])==2
     assert all(not r["accepted"] and r["product_id"]=="in-crocin-650" for r in report["predictions"])
@@ -163,3 +170,71 @@ def test_digital_pdf_word_positions_and_hidden_layer(app):
     boxes=pages.locate(app.pipeline,page["image"])["regions"]
     assert boxes and all(b["y"]<page["height"]/2 for b in boxes)
     assert app.workspace.read(page["image"],"Unrelated")["pdf_check"].startswith("mismatch")
+
+
+@pytest.mark.parametrize("suffix,dose",[("",None),(" 2.5 ml",["2.5 ml"])])
+def test_concentration_not_dose(app,suffix,dose):
+    row=catalog.resolve(app.store,app.matcher,"Calpol 120 mg/5 ml suspension"+suffix)
+    assert row["fields"]["strength"]==["120 mg/5 ml"]
+    assert row["fields"].get("dose")==dose
+
+
+@pytest.mark.parametrize("raw,pid",[
+    ("1. Tab. Crocin 650 mg PO","in-crocin-650"),
+    ("Dolo 650 mg tablet","in-dolo-650"),
+    ("Tab. Crocin 500 mg IV",None),
+    ("Dolo 650 mg tablet ER",None),
+    ("Calpol 500 mg + 1 mg tablet",None),
+    ("1. Crocin 500 mg tablet + other",None),
+])
+def test_compatibility(app,raw,pid):
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert ((row["product"] or {}).get("identity",{}).get("id"))==pid
+
+
+def test_source_versions_and_structured_quantities(app):
+    original=catalog.snapshot(app.store)
+    combo=catalog.products(app.store)["in-tusq-dx-liquid"]["identity"]["components"]
+    assert len(combo)==3 and all(c["unit"]=="mg" and c["denominator"]=="5" for c in combo)
+    assert app.store.lookup_information("Crocin")
+    with app.store.connect() as db:
+        db.execute("UPDATE source SET enabled=0 WHERE id='crocin'")
+    assert not app.store.lookup_information("Crocin")
+    assert catalog.snapshot(app.store)!=original
+
+
+def test_latest_price_retraction(app):
+    d=json.loads(Path("data/india.json").read_text())
+    src=dict(d["sources"][0],id="price",type="price observation")
+    obs=dict(product="in-crocin-500",source="price",category="MRP",quantity=10,unit="tablet",currency="INR",
+             retrieved=(date.today()-timedelta(days=1)).isoformat(),availability="available",amount=15)
+    catalog.sync(app.store,json.dumps(dict(sources=[src],products=[],clinical=[],prices=[obs,
+        dict(obs,retrieved=date.today().isoformat(),availability="unavailable")])).encode())
+    assert not catalog.products(app.store)["in-crocin-500"]["prices"]
+
+
+@pytest.mark.parametrize("other,match",[("Paracetamol.",True),("Paracetamol 1 mg",False),("Paracetamol SR",False)])
+def test_verifier_preserves_raw(app,other,match):
+    app.recognizer.predict=lambda _:("Paracetamol",b"")
+    app.pipeline.verifier=SimpleNamespace(predict=lambda _:(other,b""))
+    row=app.workspace.read("","")
+    assert row["secondary"]==other and row["raw_text"]=="Paracetamol"
+    assert bool(row["candidate"])==match
+
+
+@pytest.mark.parametrize("columns,count,border",[(1,3,True),(2,3,False),(1,20,False)])
+def test_columns(columns,count,border):
+    im=Image.new("RGB",(800,count*50+40),"white")
+    draw=ImageDraw.Draw(im)
+    if border:
+        draw.rectangle((6,6,793,im.height-7),outline="black",width=3)
+    for i in range(count):
+        for j in range(columns):
+            draw.text((28+410*j,20+i*50),"Example 500 mg",fill="black",font_size=23)
+    assert len(pages.lines(im))==count*columns
+
+
+def test_limit_is_reported(app,monkeypatch):
+    monkeypatch.setattr(pages,"lines",lambda _:list(range(101)))
+    result=pages.locate(app.pipeline,pages.encoded(example()))
+    assert result["truncated"] and len(result["regions"])==100

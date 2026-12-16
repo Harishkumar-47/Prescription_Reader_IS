@@ -101,34 +101,67 @@ def bands(counts, minimum, gap):
     return result
 
 
-def lines(im):
-    """Propose dark text lines on light backgrounds, never claim medical detection."""
+def ink_mask(im):
     import numpy as np
-    gray = np.asarray(im.convert("L"))
-    h,w = gray.shape
-    ink = gray < min(185, np.percentile(gray, 85)*0.74)
-    if not .0004 < ink.mean() < .42:
+    gray=np.asarray(im.convert("L"))
+    ink=gray<min(185,np.percentile(gray,85)*.74)
+    h,w=ink.shape
+    # Suppress ruling lines and outer frames only in the detection mask.
+    vertical=ink.mean(axis=0)>.76
+    horizontal=ink.mean(axis=1)>.76
+    ink[:,vertical]=False
+    ink[horizontal,:]=False
+    return ink
+
+
+def lines(im):
+    ink=ink_mask(im)
+    h,w=ink.shape
+    if not .0004<ink.mean()<.42:
         return []
-    result = []
-    for top,bottom in bands(ink.sum(1), max(2,w//500), max(2,h//200)):
-        height = bottom-top
-        if height < max(5,h//300):
+    result=[]
+    for top,bottom in bands(ink.sum(1),max(2,w//600),max(2,h//350)):
+        height=bottom-top
+        if height<max(5,h//400):
             continue
-        spans = bands(ink[top:bottom].sum(0), 1, height)
-        if not spans:
-            continue
-        left,right = spans[0][0], spans[-1][1]
-        if right-left < max(10, height*.6):
-            continue
-        pad = max(2,height//6)
-        x,y = max(0,left-pad),max(0,top-pad)
-        result.append(dict(x=x, y=y, w=min(w,right+pad)-x, h=min(h,bottom+pad)-y))
-    return result[:16]
+        # Separate horizontally distant entries at the same baseline.
+        for left,right in bands(ink[top:bottom].sum(0),1,max(2*height,w//25)):
+            if right-left<max(8,height*.45):
+                continue
+            pad=max(2,height//6)
+            x,y=max(0,left-pad),max(0,top-pad)
+            result.append(dict(x=x,y=y,w=min(w,right+pad)-x,h=min(h,bottom+pad)-y))
+    return result
 
 
-def locate(pipeline, value):
-    im = image(decode(value))
-    found = pipeline.detect(value)
-    if found["regions"]:
-        return dict(mode="detector", regions=found["regions"][:16])
-    return dict(mode="line proposals", regions=lines(im))
+def word_crops(im):
+    """Associate consecutive word crops within one selected line only."""
+    ink=ink_mask(im)
+    w,h=im.size
+    rows=bands(ink.sum(1),max(2,w//600),max(2,h//30))
+    if not rows or ink.mean()>.42:
+        return []
+    significant=[(a,b) for a,b in rows if b-a>=max(4,h//9)]
+    if len(significant)>1 and significant[-1][0]-significant[0][1]>h*.12:
+        raise ValueError("Multiple lines detected. Select one medicine line.")
+    height=rows[-1][1]-rows[0][0]
+    spans=bands(ink.sum(0),1,max(2,int(height*.32)))
+    if not spans or len(spans)>16 or any(b-c>2*height for (_,c),(b,_) in zip(spans,spans[1:])):
+        raise ValueError("Select a shorter, single-column medicine line.")
+    if len(spans)==1:
+        return [im]
+    return [im.crop((max(0,x-2),0,min(w,r+2),h)) for x,r in spans]
+
+
+def locate(pipeline,value):
+    from PIL import ImageStat
+    im=image(decode(value))
+    found=pipeline.detect(value)
+    regions=found["regions"] or lines(im)
+    quality=[]
+    if ImageStat.Stat(im.convert("L")).stddev[0]<12:
+        quality.append("Low contrast or blank image. Retake in even light.")
+    if min(im.size)<80:
+        quality.append("Low resolution. Move closer and keep the camera steady.")
+    return dict(mode="detector" if found["regions"] else "line proposals",regions=regions[:100],
+                truncated=bool(found.get("truncated") or len(regions)>100),quality=quality)

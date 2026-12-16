@@ -32,6 +32,17 @@
       "country": "IN",
       "type": "product leaflet",
       "review": "reviewed extract"
+    },
+    {
+      "id": "micro-list",
+      "url": "https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5",
+      "publisher": "Micro Labs via Indian Railways",
+      "revision": "Product list 1866522/2025, page 5",
+      "retrieved": "2026-12-15",
+      "rights": "Public product information. Limited factual extract, no bulk redistribution grant verified.",
+      "country": "IN",
+      "type": "manufacturer product list",
+      "review": "reviewed extract"
     }
   ],
   "products": [
@@ -99,6 +110,18 @@
         "Phenylephrine hydrochloride": "5 mg / 5 ml"
       },
       "family": "Tusq"
+    },
+    {
+      "id": "in-dolo-650",
+      "source": "micro-list",
+      "brand": "Dolo",
+      "aliases": [],
+      "manufacturer": "Micro Labs",
+      "strength": "650 mg",
+      "form": "tablet",
+      "composition": {
+        "Paracetamol": "650 mg"
+      }
     }
   ],
   "clinical": [

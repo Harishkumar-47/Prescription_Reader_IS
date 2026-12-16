@@ -7,3 +7,7 @@ label{display:block;margin:8px 0}input,select{display:block;width:100%}#coords l
 .card{width:100%;text-align:left;display:grid;gap:6px;margin:14px 0;padding:16px;font-weight:400}.card strong{font-size:1.15rem}.card span{font-size:.94rem;color:#405869}.card em{font-style:normal;color:#80501d;font-size:.85rem}.card.chosen{background:#effaf7;border-color:var(--teal)}
 dialog{width:min(555px,96vw);max-height:90dvh;color:inherit}dialog::backdrop{background:#15334a55}dialog h2{margin:18px 0}.evidence{padding:14px;background:#eef5fa;border-radius:12px}#facts a{display:block;margin:8px 0}#other{max-width:760px;margin:auto}article{border-top:1px solid var(--line);padding:16px 0} [hidden]{display:none!important}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.logo{width:100%}nav{gap:12px;font-size:.9rem}nav a{padding:7px 0}main{padding-top:14px}.badge{display:none}#drop{padding:24px 8px}.row>*{font-size:.95rem}}
+
+.snippet{display:block;max-height:105px;width:100%;object-fit:contain;object-position:left center;cursor:default;background:#fff;border-radius:6px}
+#readiness{font-size:.85rem;color:#405869}
+#facts button{margin:4px}

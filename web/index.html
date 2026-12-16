@@ -21,14 +21,14 @@
 <div id="workspace" hidden>
 <div class="row"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button></div>
 <canvas tabindex="0" id="paper" aria-label="Page preview. Drag to select one line, or set coordinates below."></canvas>
-<div class="row"><button class="primary" id="analyze">Analyze Prescription</button><button id="cancel" hidden>Cancel</button><button id="manual">Add region</button></div>
+<p id="readiness" role="status">Checking local model…</p><div class="row"><button class="primary" id="analyze">Analyze Prescription</button><button id="cancel" hidden>Cancel</button><button id="manual">Add region</button></div>
 <div id="crop" hidden><p>Drag across a line or edit pixel coordinates.</p><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="clear">Clear selection</button></div></div>
 </div>
 <p>Latin script only, experimental. Other scripts can produce misleading readings. Use manual review for mixed languages.</p>
 </section>
 <section class="panel"><small>REVIEW</small><h2>Medicine candidates</h2>
 <p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
-<div id="cards"></div>
+<div id="cards"></div><button id="undo" hidden>Undo last exclusion</button>
 <div id="saveArea" hidden><label>Doctor (optional)<select id="doctor"><option value="">No doctor selected</option></select></label>
 <p>Saving includes text and reviewed changes, never page images. Corrections are not training consent.</p><button id="save">Save to my history</button></div>
 </section></div></section>

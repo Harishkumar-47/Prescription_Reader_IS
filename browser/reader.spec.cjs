@@ -5,16 +5,51 @@ const real=!!process.env.REAL_MODEL;
 const sample=JSON.parse(fs.readFileSync('web/handwriting.json'))[0];
 const upload={name:'sample.jpg',mimeType:'image/jpeg',buffer:Buffer.from(sample.data,'base64')};
 
-test('real local OCR through application',async({page})=>{
-  test.skip(!real,'Set REAL_MODEL to installed local weights');
-  expect(fs.existsSync(process.env.REAL_MODEL+'/model.safetensors')).toBeTruthy();
+// Fixture readiness only. Real inference always uses the actual state endpoint.
+test.beforeEach(async({page})=>{
+  if(!real)await page.route('**/api/state',async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.readiness={primary:{folder:'mock',state:'installed'}};
+    await route.fulfill({response,json});
+  });
+});
+
+test('missing checkpoint blocks analysis',async({page})=>{
+  test.skip(real,'Controlled state only');
+  await page.route('**/api/state',route=>route.fulfill({json:{medicines:[],readiness:{primary:{folder:'missing',state:'unavailable'}}}}));
   await page.goto('/');
   await page.locator('#files').setInputFiles(upload);
-  await page.locator('#analyze').click();
-  await expect(page.locator('#cancel')).toBeHidden({timeout:620000});
-  await expect(page.locator('.card').first()).toBeVisible();
-  await page.locator('.card').first().click();
-  await expect(page.locator('.evidence p').first()).not.toHaveText('Unreadable');
+  await expect(page.locator('#readiness')).toContainText('Model unavailable');
+  await expect(page.locator('#analyze')).toBeDisabled();
+});
+
+test('real local OCR through application',async({page})=>{
+  test.skip(!real||!process.env.REAL_FIXTURES,'Provide local weights and reviewed REAL_FIXTURES');
+  const manifest=JSON.parse(fs.readFileSync(process.env.REAL_FIXTURES));
+  expect(manifest.pages.length).toBeGreaterThan(0);
+  await page.goto('/');
+  for(const fixture of manifest.pages){
+    await page.locator('#files').setInputFiles(fixture.image);
+    await expect(page.locator('#message')).toContainText('orientation');
+    const responses=[];
+    const collect=response=>{if(response.url().endsWith('/api/read'))responses.push(response.json())};
+    page.on('response',collect);
+    await page.locator('#analyze').click();
+    await expect(page.locator('#message')).toContainText('Review each',{timeout:620000});
+    page.off('response',collect);
+    const readings=await Promise.all(responses);
+    expect(readings).toHaveLength(fixture.items.length);
+    expect(readings.length).toBeGreaterThan(0);
+    await expect(page.locator('.card')).toHaveCount(readings.length);
+    for(const [i,result] of readings.entries()){
+      const {raw_text,candidate,fields,status,product_id}=fixture.items[i];
+      expect(result).toMatchObject({raw_text,candidate,fields,status});
+      expect(result.product?.id??null).toBe(product_id);
+      expect(result.versions.models.primary).toMatchObject({sha256:manifest.sha256,state:'loaded'});
+      await expect(page.locator('.card').nth(i)).toContainText(status);
+    }
+  }
 });
 
 test.describe('deterministic browser checks',()=>{
@@ -97,6 +132,8 @@ test('controlled reader failure retains a good crop and supports retry',async({p
   await expect(page.locator('.card').last()).toContainText('catalog match unavailable');
   await page.locator('.card').last().click();
   await expect(page.locator('dialog')).toContainText('Current price unavailable');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('dialog')).not.toBeVisible();
+  await page.getByRole('button',{name:'Exclude region'}).click();
+  await expect(page.locator('.card')).toHaveCount(1);
+  await page.locator('#undo').click();
+  await expect(page.locator('.card')).toHaveCount(2);
 });

@@ -47,7 +47,7 @@ class OptionalDetector:
                     if len(values) != 1 or values[0] not in {"medicine", "medicine_name"}:
                         self.model = None
                         raise ValueError("Detector must be trained for one medicine_name class.")
-                predictions = self.model.predict(image, conf=DETECTION_THRESHOLD, max_det=MAX_REGIONS, verbose=False)
+                predictions = self.model.predict(image, conf=DETECTION_THRESHOLD, max_det=MAX_REGIONS+1, verbose=False)
             boxes = []
             for box in predictions[0].boxes.xyxy.cpu().tolist():
                 if len(box) != 4 or not all(math.isfinite(value) for value in box):
@@ -58,7 +58,7 @@ class OptionalDetector:
                 if x2 > x1 and y2 > y1:
                     boxes.append({"x": x1, "y": y1, "w": x2-x1, "h": y2-y1})
             boxes.sort(key=lambda box: (box["y"], box["x"]))
-            return {"mode": "automatic", "regions": boxes, "message": "Review the detected regions, then read each name."}
+            return {"mode": "automatic", "regions": boxes[:MAX_REGIONS], "truncated":len(boxes)>MAX_REGIONS, "message": "Review the detected regions, then read each name."}
         except Exception:
             # A missing library, damaged checkpoint or failed detector must not break manual reading.
             self.unavailable = True

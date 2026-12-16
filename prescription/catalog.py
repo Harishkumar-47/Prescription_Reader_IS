@@ -105,20 +105,30 @@ def products(store):
         out = {}
         for pid,s,identity in db.execute("SELECT id,source_id,identity FROM product WHERE enabled"):
             if s in sources:
-                out[pid] = dict(identity=json.loads(identity),clinical={},prices=[],sources={"identity":sources[s]})
+                parsed=json.loads(identity)
+                parsed["components"]=components(parsed["composition"])
+                out[pid] = dict(identity=parsed,clinical={},prices=[],sources={"identity":sources[s]})
         for pid,key,v,s in db.execute("SELECT * FROM clinical"):
             if pid in out and s in sources:
                 out[pid]["clinical"][key] = v
                 out[pid]["sources"][key] = sources[s]
+        latest={}
         for pid,s,raw in db.execute("SELECT * FROM price"):
             obs = json.loads(raw)
-            if pid in out and s in sources and current(obs):
+            if pid not in out or s not in sources or (obs.get("effective") or obs["retrieved"])>date.today().isoformat():
+                continue
+            key=(pid,s,obs["category"],obs["quantity"],obs["unit"])
+            rank=(obs["retrieved"],obs.get("effective") or "",obs["availability"]!="available")
+            if key not in latest or rank>latest[key][0]:
+                latest[key]=(rank,obs)
+        for (pid,s,*_),(_,obs) in latest.items():
+            if current(obs):
                 out[pid]["prices"].append(dict(obs, source=sources[s]))
     return out
 
 
 PATTERNS = {
-    "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*\d*\s*ml)?(?!\w)",
+    "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?(?!\w)",
     "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?)\b",
     "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|\d-\d-\d)\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
@@ -128,55 +138,92 @@ PATTERNS = {
 }
 
 
+ALIASES={"tab":"tablet","cap":"capsule","po":"oral","orally":"oral"}
+NUMBER=r"\d+(?:\.\d+)?"
+
+
+def components(composition):
+    result=[]
+    for ingredient,value in composition.items():
+        m=re.fullmatch(rf"({NUMBER})\s*(mcg|mg|g|%)(?:\s*/\s*({NUMBER})?\s*(ml))?",value,re.I)
+        result.append(dict(ingredient=ingredient,original=value,quantity=m[1] if m else None,
+                           unit=m[2] if m else None,denominator=m[3] if m else None,
+                           denominator_unit=m[4] if m else None))
+    return result
+
+
+def snapshot(store):
+    rows=products(store)
+    content=json.dumps([rows,store.reference_entries()],sort_keys=True)
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+def canonical(value):
+    value=value.casefold().strip(". ").replace(" ","")
+    return ALIASES.get(value,value)
+
+
+def parse(raw):
+    text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*", "", " ".join(raw.split()))
+    remaining=list(text)
+    fields={}
+    for key,pattern in PATTERNS.items():
+        for match in re.finditer(pattern,text,re.I):
+            start,end=match.span()
+            # Strength owns its denominator. No two fields can claim the same span.
+            if "".join(remaining[start:end])!=match.group():
+                continue
+            fields.setdefault(key,[]).append(match.group())
+            remaining[start:end]=" "*(end-start)
+    name=re.sub(r"\bfor\b(?=\s*$)","","".join(remaining),flags=re.I)
+    return name.strip(" .,;"),fields
+
+
 def resolve(store, matcher, raw):
-    """Only literal line evidence. No product is automatically confirmed."""
-    text = " ".join(raw.split())
-    hits = {k:list(re.finditer(v,text,re.I)) for k,v in PATTERNS.items()}
-    fields = {k:[m.group() for m in matches] for k,matches in hits.items() if matches}
-    result = dict(raw_text=raw, fields=fields, field_review=list(fields), status="unreadable",
-                  candidate=None, product=None, information=None, review_required=True)
-    if not re.search("[A-Za-z]{2}",text) or re.search(r"[^\x20-\x7e]",text):
+    name,fields=parse(raw)
+    result=dict(raw_text=raw,fields=fields,field_review=list(fields),status="unreadable",
+                candidate=None,product=None,options=[],information=None,review_required=True)
+    if any(c.isalpha() and not c.isascii() for c in raw):
+        return dict(result,status="unsupported")
+    if not re.search("[A-Za-z]{2}",name):
         return result
-    end = min([m.start() for matches in hits.values() for m in matches]+[len(text)])
-    prefix = text[:end].strip(" .,")
-    tail = text[end:]
-    if not prefix:
-        return dict(result,status="needs review")
-    matched = matcher.match(prefix)
-    candidates = []
-    family = None
-    for pid,row in products(store).items():
-        ident = row["identity"]
-        if prefix.casefold()==ident.get("family","").casefold():
-            family=ident["family"]
-        if prefix.casefold() in [n.casefold() for n in [ident["brand"],*ident.get("aliases",[])]]:
-            candidates.append(row)
-    name = candidates[0]["identity"]["brand"] if candidates else matched["medicine_name"]
-    if not name and family:
+    choices=[]
+    family=None
+    for row in products(store).values():
+        identity=row["identity"]
+        if name.casefold()==identity.get("family","").casefold():
+            family=identity["family"]
+        if name.casefold() in [n.casefold() for n in [identity["brand"],*identity.get("aliases",[])]]:
+            choices.append(row)
+    if not choices and family:
         return dict(result,status="needs review",candidate=family,reason="family only")
-    if not name:
-        return dict(result,status="catalog match unavailable")
-    result.update(candidate=name,status="needs review",reason="check variant and strength" if candidates else matched["reason"])
-    # Any unexplained content, combination or ambiguous numeric context blocks resolution.
-    remaining = list(tail)
-    for matches in hits.values():
-        for m in matches:
-            remaining[m.start()-end:m.end()-end] = " "*(m.end()-m.start())
-    if re.sub(r"\bfor\b|[ ,.;]","","".join(remaining),flags=re.I) or any(len(v)>1 for v in fields.values()):
+    if choices:
+        result.update(candidate=choices[0]["identity"]["brand"],status="needs review",
+                      reason="verify strength, formulation and route")
+        if any(len(v)>1 for v in fields.values()):
+            return result
+        options=[]
+        for row in choices:
+            ident=row["identity"]
+            if any(k in fields and canonical(fields[k][0])!=canonical(ident.get(k,""))
+                   for k in ("strength","form","release","route")):
+                continue
+            options.append(row)
+        result["options"]=[{k:r["identity"].get(k,"") for k in
+                            ("id","brand","strength","form","release","manufacturer")} for r in options]
+        if len(options)==1 and "strength" in fields and "form" in fields:
+            ident=options[0]["identity"]
+            if (not ident.get("release") or fields.get("release")) and not any(
+                    v.lower().endswith("ml") and ident["form"]=="tablet" for v in fields.get("dose",[])):
+                result.update(product=options[0],status="candidate identified",reason="compatible observed fields")
         return result
-    if candidates:
-        def compatible(identity):
-            for key in ("strength","form","release","route"):
-                observed = fields.get(key,[""])[0].lower().replace(" ","")
-                value = identity.get(key,"").lower().replace(" ","")
-                if observed and observed != value:
-                    return False
-            return bool(fields.get("strength") and fields.get("form") and
-                        (not identity.get("release") or fields.get("release")))
-        options = [r for r in candidates if compatible(r["identity"])]
-        if len(options)==1 and not fields.get("dose",[""])[0].lower().endswith("ml"):
-            result.update(product=options[0],status="candidate identified")
-        return result
-    if matched["reason"]=="exact_reference_match" and len(name)>3 and not fields:
-        result.update(status="candidate identified", information=store.lookup_information(name))
+    match=matcher.match(name)
+    if match["reason"]!="exact_reference_match":
+        # Keep unresolved text verbatim. Similarity alone cannot identify a medicine.
+        return dict(result,status="catalog match unavailable",
+                    suggestion=match["medicine_name"] if not fields and not re.search(r"[+\d/]",name) else None)
+    candidate=match["medicine_name"]
+    result.update(status="needs review",candidate=candidate,reason="name only")
+    if len(candidate)>3 and not fields:
+        result.update(status="candidate identified",information=store.lookup_information(candidate))
     return result
