@@ -24,3 +24,26 @@ assert.equal(nodes.facts.children[0].children[1].textContent,"<script>");
 vm.runInContext('items[0].candidate="Test";items[0].information={uses:"Stored description"};cards()',ctx);
 assert.equal(nodes.cards.children[0].children.at(-1).textContent,"Stored description");
 console.log("Card and uncertainty checks passed");
+
+// Synthetic geometry based on three form-bearing lines with indented marks.
+const line=(x,y,w,h,form)=>({box:{x,y,w,h},page:1,source:"line proposals",
+  status:"catalog match unavailable",raw_text:form?"Tablet example":"unclear",
+  fields:form?{form:[form]}:{}});
+const rows=[line(98,110,247,40,"tablet"),line(175,144,198,44),
+  line(43,236,330,34,"tablet"),line(212,269,104,28),
+  line(91,344,222,26,"capsule"),line(202,373,112,24)];
+ctx.rows=rows;
+vm.runInContext("items=rows;cards()",ctx);
+assert.equal(nodes.cards.children.length,3);
+for(const card of nodes.cards.children)
+  assert.ok(card.children.some(c=>c.textContent.startsWith("Possible instructions")));
+vm.runInContext("details(items[0],0)",ctx);
+await nodes.facts.children[0].children.find(c=>c.textContent==="Review as separate medicine").onclick();
+assert.equal(nodes.cards.children.length,4);
+const separate=vm.runInContext("reviewGroups",ctx);
+for(const change of [{fields:{form:["tablet"]}},{fields:{strength:["10 mg"]}},
+  {candidate:"Example"},{source:"manual"},{page:2},{box:{x:500,y:269,w:104,h:28}}]){
+  assert.equal(separate([rows[2],{...rows[3],...change}]).length,2);
+}
+assert.equal(separate([rows[2],{...rows[3],raw_text:"1-0-1"}])[0].notes.length,1);
+console.log("Instruction grouping and manual separation passed");

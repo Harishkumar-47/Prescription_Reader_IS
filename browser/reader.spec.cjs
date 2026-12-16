@@ -137,3 +137,23 @@ test('controlled reader failure retains a good crop and supports retry',async({p
   await page.locator('#undo').click();
   await expect(page.locator('.card')).toHaveCount(2);
 });
+
+test('mocked instruction line stays visible and can be separated',async({page})=>{
+  test.skip(real,'Controlled layout and OCR only');
+  const regions=[{x:4,y:5,w:110,h:22},{x:46,y:28,w:60,h:18}];
+  await page.route('**/api/locate',route=>route.fulfill({json:{mode:'line proposals',regions}}));
+  let call=0;
+  await page.route('**/api/read',route=>route.fulfill({json:{
+    status:'catalog match unavailable',...(call++===0?
+      {raw_text:'Tablet Example',fields:{form:['Tablet']}}:{raw_text:'uncertain',fields:{}})
+  }}));
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#analyze').click();
+  await expect(page.locator('#message')).toContainText('Review each');
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card .snippet')).toHaveCount(2);
+  await page.locator('.card').click();
+  await page.getByRole('button',{name:'Review as separate medicine'}).click();
+  await expect(page.locator('.card')).toHaveCount(2);
+});

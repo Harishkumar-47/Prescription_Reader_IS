@@ -262,3 +262,18 @@ def test_upgrade_legacy_tusq_family_preserves_local_state(app):
     with app.store.connect() as db:
         assert json.loads(db.execute("SELECT identity FROM product WHERE id=?",
                                      (product["id"],)).fetchone()[0]) == old
+
+
+def test_history_keeps_possible_instructions_out_of_dose(app):
+    def call(token, action, **data):
+        return accounts.account(app.store,token,action,data)
+    token=call("", "register", username="reviewer", password="sample-local-password")["cookie"]
+    note={"raw_text":"uncertain marks","box":{"x":40,"y":60,"w":80,"h":25}}
+    item=dict(raw_text="Tablet example",fields={},possibleInstructions=[note])
+    call(token,"save",consent=True,items=[item])
+    saved=call(token,"history")["records"][0]["items"]
+    assert len(saved)==1
+    assert saved[0]["evidence"]["possibleInstructions"]==[note]
+    assert saved[0]["evidence"]["fields"]=={}
+    with pytest.raises(ValueError):
+        call(token,"save",consent=True,items=[dict(item,possibleInstructions="invalid")])

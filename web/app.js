@@ -104,13 +104,43 @@ $("sample").onclick=async()=>{
     await load([new Blob([Uint8Array.from(atob(s.data),v=>v.charCodeAt(0))])]);
   }catch(e){msg(e.message)}
 };
+// Keep the raw proposals intact. Only group a close, indented continuation
+// under a form-bearing line in the same column. Never infer a dose from OCR.
+function reviewGroups(rows){
+  const groups=[];
+  for(const row of rows){
+    const b=row.box;
+    let parent;
+    if(b && row.source==="line proposals" && !row.separate && !row.correction &&
+       !row.selection && !row.product && !row.fields?.form?.length && !row.fields?.strength?.length){
+      const schedule=/^(?:[01½¼¾]+(?:\s*[-–+/]\s*[01½¼¾]+){1,3}|bd|bid|tds|tid|od|sos|daily)$/i.test(row.raw_text?.trim());
+      if(schedule || (!row.candidate && !row.options?.length)){
+        const possible=groups.filter(({item,notes})=>{
+          const a=item.box;
+          if(!a || notes.length || item.page!==row.page || !item.fields?.form?.length)return false;
+          const gap=(b.y-a.y-a.h)/a.h, indent=(b.x-a.x)/a.w;
+          return gap>=-.3 && gap<=.55 && b.y>a.y && b.h<=1.25*a.h &&
+            b.x+b.w<=a.x+1.22*a.w && (schedule ? indent>=-.05 :
+              indent>=.18 && indent<=.84 && b.w<=.86*a.w);
+        });
+        if(possible.length===1)parent=possible[0];
+      }
+    }
+    if(parent)parent.notes.push(row);
+    else groups.push({item:row,notes:[]});
+  }
+  return groups;
+}
 function draw(){
   const c=pages[index]?.c;if(!c)return;
   canvas.width=c.width;canvas.height=c.height;ctx.drawImage(c,0,0);
   function outline(box,color){
     ctx.lineWidth=Math.max(2,c.width/300);ctx.strokeStyle=color;ctx.strokeRect(...coords.map(k=>box[k]));
   }
-  for(const item of items)if(item.page===index+1)outline(item.box,item===active?"#bc4f08":"#098479");
+  for(const {item,notes} of reviewGroups(items))if(item.page===index+1){
+    outline(item.box,item===active?"#bc4f08":"#098479");
+    for(const note of notes)outline(note.box,"#936416");
+  }
   if(selection)outline(selection,"#165dcc");
 }
 function show(i){
@@ -177,7 +207,7 @@ $("analyze").onclick=()=>work(async signal=>{
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
-      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.correction||a.selection);
+      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection);
       for(const [n,box] of regions.entries()){
         if([...items,...excluded].some(r=>r.page===i+1&&(overlaps(r.box,box)||overlaps(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
@@ -200,12 +230,16 @@ $("undo").onclick=()=>{
 function cards(){
   $("undo").hidden=!excluded.length;
   $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
-  items.forEach((row,n)=>{
+  reviewGroups(items).forEach(({item:row,notes},n)=>{
     const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
     el(b,"em","Page "+row.page+" · "+row.status);
     el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
     el(b,"span","Read · "+(row.raw_text||"No readable text"));
+    for(const note of notes){
+      el(b,"span","Possible instructions · check the handwriting");
+      preview(b,note);
+    }
     if(row.selection)el(b,"span","User choice · "+row.selection);
     if(row.suggestion)el(b,"span","Similar spelling only · "+row.suggestion);
     if(!row.product&&row.candidate)el(b,"span","Exact formulation unresolved");
@@ -232,6 +266,15 @@ function details(row,n){
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
   for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k+" · "+v.join(", ")+" (check)");
+  for(const note of reviewGroups(items).find(g=>g.item===row)?.notes||[]){
+    el(evidence,"strong","Possible instructions · grouping uncertain");
+    preview(evidence,note);
+    el(evidence,"p","Unverified OCR · "+(note.raw_text||"Unreadable"));
+    el(evidence,"p","Check the original. No dose or frequency confirmed.");
+    button(evidence,"Review as separate medicine",()=>{
+      note.separate=true;d.close();cards();draw();
+    });
+  }
   button(evidence,"Recrop and retry",()=>{d.close();editing=row;select({...row.box});canvas.focus()});
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
   if(row.options?.length&&!row.correction){
@@ -264,7 +307,9 @@ function details(row,n){
   $("back").onclick=()=>d.close();d.showModal();d.scrollTop=0;
 }
 $("save").onclick=async()=>{
-  try{await account("save",{items,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
+  const reviewed=reviewGroups(items).map(({item,notes})=>({...item,
+    possibleInstructions:notes.map(({box,raw_text,secondary})=>({box,raw_text,secondary}))}));
+  try{await account("save",{items:reviewed,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
 };
 async function init(){
   const path=location.pathname,root=$("other");
@@ -322,6 +367,7 @@ async function init(){
       if(doctor)el(block,"p",doctor.name+" · "+doctor.clinic);
       for(const i of r.items){
         const e=i.evidence;
+        for(const note of e.possibleInstructions||[])el(block,"p","Possible instructions · unverified OCR · "+(note.raw_text||"Unreadable"));
         el(block,"p","Page "+e.page+" · "+(e.raw_text||"Unreadable")+" · "+e.status);
         for(const change of i.changes)el(block,"p","User correction · "+change.label+" · "+change.created+" UTC");
         const name=field(block,"Correct this reading");
