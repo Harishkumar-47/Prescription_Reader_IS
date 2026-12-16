@@ -37,4 +37,8 @@ Freeze the document list, references, thresholds and model hashes first. Predecl
 
 ## Data coverage
 
-See [sources](docs/sources.md). There are five structured Indian product entries, five with partial clinical facts, zero current price observations, and 84 separate legacy reference names including generics. Do not sum these overlapping counts. The catalog includes no guarantee of market availability. Legacy URLs and clinical coverage require further professional review. More licensed data, clinical review, page annotations and independent testing are required.
+See [sources](docs/sources.md). There are six structured Indian product entries, five with partial clinical facts, zero current price observations, and 84 separate legacy reference names including generics. Do not sum these overlapping counts. The catalog includes no guarantee of market availability. Legacy URLs and clinical coverage require further professional review. More licensed data, clinical review, page annotations and independent testing are required.
+
+### December 16 decision
+
+Retain the existing checkpoints. No new training run, promotion, detector weights or independent Indian evaluation. Zero eligible Indian benchmark pages, writers, clinics and items were available in this checkout. None of the research gates can be established. The four inspected Bangladesh crops in the [validation log](docs/validation.md) remain development examples. Model hashes are unchanged. Roll back a candidate by restarting with the prior explicit model directory. Never substitute an upstream checkpoint for a missing local export.

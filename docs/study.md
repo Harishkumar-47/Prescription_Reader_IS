@@ -47,4 +47,18 @@ Use a JSON array of pages with preview-space pixel coordinates [left,top,width,h
 .venv/bin/python scripts/page_metrics.py outputs/check-pages.json
 ```
 
-Truth and prediction boxes pair greedily by highest IoU of at least 0.5. Raw OCR metrics apply only to paired, transcribed regions. Detection recall counts missed items. Literal fields use exact equality on available truth, including missed items as errors. Unknown product truth is reported separately. Acceptance coverage uses proposed regions, including extras, and recall uses labeled truth. Current outputs set accepted=false. Candidate IDs remain proposals. A future calibrated decision file must explicitly identify accepted decisions. Rejecting everything fails the gate. No precision estimate exists when no product is accepted. Review groups with unknown labels individually. For cropped OCR use scripts/evaluate.py separately. Do not treat fixture tests as accuracy evaluation.
+Truth and prediction boxes pair greedily by highest IoU of at least 0.5. Raw OCR metrics apply only to paired, transcribed regions. Detection recall counts missed items. Literal fields use exact equality on available truth, including missed items as errors. Unknown product truth is reported separately. Acceptance coverage uses proposed regions, including extras, and recall uses labeled truth. Without an eligible calibration policy the runner sets accepted=false. Candidate IDs remain proposals. Rejecting everything fails the gate. No precision estimate exists when no product is accepted. Review groups with unknown labels individually. For cropped OCR use scripts/evaluate.py separately. Do not treat fixture tests as accuracy evaluation.
+
+## Locked evaluation and research decisions
+
+Treat the trainer's test key as development only. Audit all related images together, including calibration and final rows. Include a doctor ID, country IN, and reviewed truth for each primary page. Record family aliases across pages in a separately reviewed inventory. Do not mark calibration families as locked final families. Label calibration vocabulary relative to training. Do not reuse inspected examples. Keep raw manifests, doctor groups, policies and predictions private. The audit writes separate .calibration.json and .final.json files. Archive the printed final_sha256 and the code, model, catalog, threshold and policy digests in read-only study storage before final evaluation. Run each preselected model with its own calibration policy against identical final bytes.
+
+```sh
+.venv/bin/python scripts/run_pages.py data/private/splits.calibration.json models/epoch3 outputs/cal.json
+.venv/bin/python scripts/calibrate.py outputs/cal.json outputs/policy.json
+.venv/bin/python scripts/run_pages.py data/private/splits.final.json models/epoch3 outputs/final.json --policy outputs/policy.json --final-sha256 "$FINAL_SHA256"
+```
+
+Inspect eligibility before proceeding. A failed gate keeps research acceptance disabled. Eligibility requires a single compatible option and observed strength and form. The research rule never confirms a user-facing result. Audit doctor and source grouping across the entire inventory before running. The runner checks the final digest, input bytes and calibration doctor separation. No digest can establish permission or genuine writer identity. Proposal coverage omits misses, so always examine item recall. Correlated handwriting reduces effective sample sizes.
+
+For browser tests REAL_FIXTURES points to a local JSON object with sha256 (loaded safetensors digest) and pages. Each page needs image (absolute path) and items in proposal order. Each item needs raw_text, candidate, fields (reviewed expected field arrays), status and product_id (null if unresolved). Use permitted regression samples only. Failures may include private values in console output. Keep reports local. Real tests disable traces and screenshots.

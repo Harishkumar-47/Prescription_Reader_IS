@@ -12,3 +12,28 @@
 The [successful CI run on fcecf00](https://github.com/Harishkumar-47/Prescription_Reader_IS/actions/runs/49353902307) reported 138 passed and 2 skipped in Python and 8 passed and 2 skipped in the browser matrix. The lightweight CI job does not install the large model stack. The live Paracetamol check is separate.
 
 [Reader](screens/reader.jpg) · [Candidate drawer](screens/details.jpg) · [Mobile](screens/mobile.jpg)
+
+## 16 December 2026 • development only
+
+Starting revision fb79e4768fc29d4de49340782053884a44957f96. Local implementation 2fec76f and research tooling d736fc2. CPU-only PyTorch 2.15.0, Transformers 5.24.1, approximately 8 GB RAM. No CUDA, reviewed independent Indian cohort, trained detector or verified epoch 8 export available. No training epochs, calibration, locked evaluation or deployment. No new publisher package imported.
+
+The archived direct crop checks on four reused items from one page give the following diagnostics. They share handwriting and cannot support population intervals or model selection.
+
+| Local export | Exact | CER | WER |
+|---|---:|---:|---:|
+| medicine_ocr_best | 0/4 | 89.47% | 100% |
+| epoch3 | 1/4 | 36.84% | 80% |
+| medicine_ocr_validation_preview | 1/4 | 31.58% | 60% |
+
+The new seeded intake (42, all four available crops) exercised the page, line proposal and read handlers directly with epoch3 and its local processor. Loaded SHA-256 590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e. Catalog snapshot d1d70668d444c11452b2a89c0189709d249e54d08365636347c2fa07f1deaf9f. No second model. Greedy generation, 32 new tokens. Peak RSS 1,770,016 KiB. Wall time includes host contention.
+
+| Development reference | OCR | UI status | Seconds |
+|---|---|---|---:|
+| Azee | Ace | needs review | 126.17 cold |
+| Tusq | Tusq | needs review | 6.45 |
+| Dolo 650 | Dalo Bio | catalog match unavailable | 41.08 |
+| Pan | Pain | catalog match unavailable | 18.77 |
+
+No identity acceptance. No full-page p95 estimate. Protect against plausible but wrong short readings and investigate digit confusions before increasing coverage. No evidence of improved handwriting accuracy. Synthetic layout regressions changed from 1 to 3 proposals for three bordered entries, 3 to 6 for six two-column entries and 16 to 20 for twenty entries. These counts do not measure real detection recall.
+
+Frontend smoke and JavaScript syntax checks passed. Playwright extension connection timed out, local socket creation was denied and the offline npm cache lacked the runner. Browser suites and current screenshots remain unverified. Earlier screenshots and CI apply only to the older version.

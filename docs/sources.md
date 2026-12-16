@@ -21,7 +21,7 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## C • clinical facts
 
 * [DISB v1.25 link](https://www.nrces.in/download/files/pdf/DISB_Release_Note_v1.25.pdf). NRCeS describes a REST bundle. The release PDF and packaged license/API were not successfully inspected. Do not assume complete adverse-effect coverage. [MIMS Integrated](https://cds.mims.com/faqs/) describes licensed integration. No contract or import.
-* data/india.json contains manually reviewed, paraphrased factual extracts from public Indian product information. Review is technical source checking, not clinician approval. Crocin India 500/650 mg tablets (two), GSK India Calpol tablets (two), Blue Cross TUSQ-Dx liquid (one). Source URL, publisher, date, section/revision limitations and usage notes are in each source object. Manufacturer, release or safety fields absent in the extract remain unavailable. No full leaflet redistribution. No publisher file hashes were obtained. The local extract digest below identifies the transformation. Ingredient, identity and clinical records carry source IDs. Before distributing any larger extracts verify the applicable terms.
+* data/india.json contains manually reviewed, paraphrased factual extracts from public Indian product information. Review is technical source checking, not clinician approval. Crocin India 500/650 mg tablets (two), GSK India Calpol tablets (two), Blue Cross TUSQ-Dx liquid (one), Micro Labs Dolo 650 tablet (one, identity only). Source URL, publisher, date, section/revision limitations and usage notes are in each source object. Manufacturer, release or safety fields absent in the extract remain unavailable. No full leaflet redistribution. No publisher file hashes were obtained. The local extract digest below identifies the transformation. Ingredient, identity and clinical records carry source IDs. Before distributing any larger extracts verify the applicable terms.
 
 ## D • Indian prices
 
@@ -31,6 +31,6 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## Reproducible local SHA-256 inventory
 
 - data/medicines.csv 77d65a198ddc1378bee5dec6aadd58c4148973c40a3b955feaac7d009482565d
-- data/india.json be3d5bba995c291b67065420762f9db2324365bd93c3d28b4ab7d7f9d60682e3
+- data/india.json eab0b43771874312c90f346053225bc5961608c7f17605830a90a86e0f313af4
 - web/handwriting.json a04afc9bb0b6ebf38cb1435a9c6978699950d7c57766d36bf33e629d0c3b4c96
 - docs/rxhandbd-counts.json 741b8cfa5edcb4dc2992cd38b68721b4e5e751b711c3fb7284b828f77f54f542

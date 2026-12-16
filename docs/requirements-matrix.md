@@ -15,7 +15,7 @@ Baseline checked on develop at 6eb166a against the original report, easha.docx a
 | Responsive, accessible states | Prior desktop UI | Partial. Stacked grid, pointer crop and number fields, focus restoration, cancellation, stale response checks | Physical touch and comprehensive accessibility checks outstanding |
 | Instruction association | No extraction | Partial. prescription/catalog.py retains literal same-line spans and uncertainty | Regex tests, no inference of omitted treatment or cross-line association |
 | Raw evidence and versions | Legacy predictions | Partial. prescription/workspace.py and accounts.py keep text, boxes, source, model folder and seed versions when saved | No signed chain of custody. Local amendments may differ from seed |
-| Catalog and independent assets | 82 CSV rows and 84 effective names including generics | Partial. data/india.json and normalized tables store source, product, composition, clinical fields and prices | Five structured Indian entries. Alias and combination coverage sparse |
+| Catalog and independent assets | 82 CSV rows and 84 effective names including generics | Partial. data/india.json and normalized tables store source, product, composition, clinical fields and prices | Six structured Indian entries. Alias and combination coverage sparse |
 | Resolution and abstention | RapidFuzz threshold 90, margin 5, exact short names | Partial. Related checkpoint disagreement blocks display, strength and form checked, no automated acceptance | Conflict, short-name and near-miss tests. Calibration blocked by missing representative validation data |
 | Corrections and training consent | Shared review images and export | Implemented user corrections with history audit. No automatic training intake | Ownership and cascade tests. Professional review remains external |
 | Clinical sources | Ten legacy rows with uses | Partial. Extracted Indian leaflet facts and unavailable states | No comprehensive licensed monographs or independent clinical approval |
@@ -32,3 +32,13 @@ Baseline checked on develop at 6eb166a against the original report, easha.docx a
 | Memory and latency | Earlier first request reportedly over two minutes | Partial. Serialized analysis and bounded HTTP workers. Cold and warm process checks | Concurrent resource pressure and timeouts possible. No batch or quantization claim |
 | Metrics, gates and CI | Raw closed/open scoring | Partial. scripts/page_metrics.py, scripts/run_pages.py, tests/test_study.py, Playwright and CI configuration | No locked Indian page benchmark. CI execution requires runner |
 | Delivery | Existing develop only | See git history for submitted commits | No merge or deployment |
+
+### December 16 implementation evidence
+
+| Requirement | Status | Files and checks |
+|---|---|---|
+| Concentrations, aliases, conflict handling and active sources | Implemented for tested patterns | prescription/catalog.py, store.py and tests/test_workspace.py |
+| Column and border handling, explicit limits | Partial, heuristic regions only | prescription/pages.py, detector.py, tests/test_workspace.py |
+| Readiness, evidence, exclusion, sign-in preservation and separate user choices | Partial, live browser verification blocked | prescription/workspace.py, web/app.js, browser/reader.spec.cjs |
+| Training integrity and independent evaluation | Partial, no representative cohort | scripts/annotation_audit.py, train_expanded_ocr.py, calibrate.py, run_pages.py, page_metrics.py, tests/test_study.py |
+| National coverage, new OCR and trained detector | Blocked on authorized releases, annotations and compute | docs/sources.md, MODEL_CARD.md |

@@ -232,7 +232,7 @@ node tests/frontend_smoke.mjs
 npm install --no-save @playwright/test@1.56.1
 npx playwright install chromium firefox
 npx playwright test
-REAL_MODEL="$PWD/models/epoch3" npx playwright test --project=chromium
+REAL_FIXTURES="$PWD/data/private/browser.json" REAL_MODEL="$PWD/models/epoch3" npx playwright test --project=chromium
 ```
 
 Playwright starts the Python server on 8021 for tests. Use an isolated checkout with no private data. The real model test is separately selected. Missing local weights block that test. No npm application server is needed. See docs/study.md for consent, split auditing, offline model reload, and page scoring.
@@ -246,3 +246,15 @@ With two different local checkpoints installed, run
 ```
 
 The first model reads each crop. If it matches a reference name, the second model reads the same crop independently. Both readings must match the same canonical name before any information lookup. A disagreement or missing second match gives an unreadable result. The second model cannot override an initial abstention. This mode uses more memory and can reject correct readings. Both checkpoints can make the same mistake, so verify every suggestion against the image. Raw OCR evaluation remains separate.
+
+### Review a new page locally
+
+Run `.venv/bin/python app.py --model-dir models/epoch3` with your existing authorized export. Check readiness at http://127.0.0.1:8000 before uploading. Choose your image or PDF, check orientation, then select Analyze. Compare each raw reading to its crop. Recrop errors, exclude irrelevant regions or undo the last exclusion. Check for missed lines manually. A typed correction and a product choice are recorded separately when you opt to save. Avoid relying on these suggestions for treatment.
+
+For a private seeded development sample use the following command. Output includes private paths and readings. Keep it local. Use a fresh output filename per run.
+
+```sh
+.venv/bin/python scripts/run_pages.py data/private/unseen models/epoch3 outputs/sample42.json --seed 42 --count 10
+```
+
+See [the study protocol](docs/study.md) for reviewed browser fixtures, training, resume, calibration and final evaluation. [Validation](docs/validation.md) distinguishes development checks from independent results.
