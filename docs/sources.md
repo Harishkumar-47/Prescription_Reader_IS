@@ -21,7 +21,7 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## C • clinical facts
 
 * [DISB v1.25 link](https://www.nrces.in/download/files/pdf/DISB_Release_Note_v1.25.pdf). NRCeS describes a REST bundle. The release PDF and packaged license/API were not successfully inspected. Do not assume complete adverse-effect coverage. [MIMS Integrated](https://cds.mims.com/faqs/) describes licensed integration. No contract or import.
-* data/india.json contains manually reviewed, paraphrased factual extracts from public Indian product information. Review is technical source checking, not clinician approval. Crocin India 500/650 mg tablets (two), GSK India Calpol tablets (two), Blue Cross TUSQ-Dx liquid (one), Micro Labs Dolo 650 tablet (one, identity only). Source URL, publisher, date, section/revision limitations and usage notes are in each source object. Manufacturer, release or safety fields absent in the extract remain unavailable. No full leaflet redistribution. No publisher file hashes were obtained. The local extract digest below identifies the transformation. Ingredient, identity and clinical records carry source IDs. Before distributing any larger extracts verify the applicable terms.
+* data/india.json contains manually reviewed, paraphrased factual extracts from public Indian product information. Review is technical source checking, not clinician approval. Crocin India 500/650 mg tablets (two), GSK India Calpol tablets (two), Blue Cross TUSQ-Dx liquid (one), Micro Labs Dolo 650 tablet (one, identity and limited use). Source URL, publisher, date, section/revision limitations and usage notes are in each source object. Manufacturer, release or safety fields absent in the extract remain unavailable. No full leaflet redistribution. No publisher file hashes were obtained. The local extract digest below identifies the transformation. Ingredient, identity and clinical records carry source IDs. Before distributing any larger extracts verify the applicable terms.
 
 ## D • Indian prices
 
@@ -31,6 +31,10 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## Reproducible local SHA-256 inventory
 
 - data/medicines.csv 77d65a198ddc1378bee5dec6aadd58c4148973c40a3b955feaac7d009482565d
-- data/india.json eab0b43771874312c90f346053225bc5961608c7f17605830a90a86e0f313af4
+- data/india.json 1e7a96e4b96b859e81730879d0cbadbb2921da7dac291b0093ddc2ceb6ef5f71
 - web/handwriting.json a04afc9bb0b6ebf38cb1435a9c6978699950d7c57766d36bf33e629d0c3b4c96
 - docs/rxhandbd-counts.json 741b8cfa5edcb4dc2992cd38b68721b4e5e751b711c3fb7284b828f77f54f542
+
+### 17 December 2026
+
+[Micro Labs fever and pain overview](https://www.microlabsltd.com/therapy/fever-pain-management) explicitly identifies Dolo-650. The local extract adds one use field only, linked by product ID. This undated manufacturer page supplies no current pack price or complete adverse effect information. No other strength inherits that statement. Six structured Indian identities have a sourced use, four have serious-effect text, zero have current prices. Coverage outside this small reference is unknown.

@@ -53,3 +53,11 @@ vm.runInContext('items=[conflict,{...rows[1],separate:false}];cards()',ctx);
 assert.equal(nodes.cards.children.length,1);
 const labels=nodes.cards.children[0].children.map(child=>child.textContent);
 assert.ok(labels.includes("First OCR · First")&&labels.includes("Second OCR · Second"));
+const labelsFor=vm.runInContext("priceLabels",ctx);
+const pack={product:"p",amount:12,quantity:10,unit:"tablets",currency:"INR",category:"MRP",availability:"available"};
+assert.deepEqual([...labelsFor([pack,{...pack,amount:15},{...pack,amount:2,quantity:1},
+  {...pack,amount:10,category:"retail"},{...pack,amount:100,availability:"unavailable"}])],
+  ["MRP · ₹12–₹15 / 10 tablets","MRP · ₹2 / 1 tablets","retail · ₹10 / 10 tablets"]);
+vm.runInContext('items=[{page:1,fields:{},status:"candidate identified",product:{identity:{composition:{}},clinical:{uses:"Test use",serious_effects:"Test warning"},prices:[]}}];cards()',ctx);
+const summary=nodes.cards.children[0].children.map(c=>c.textContent);
+assert.ok(summary.includes("Uses · Test use")&&summary.includes("Side effects · Test warning")&&summary.includes("Current price unavailable"));

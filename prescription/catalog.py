@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS clinical(product_id TEXT REFERENCES product, field TE
 CREATE TABLE IF NOT EXISTS price(product_id TEXT REFERENCES product, source_id TEXT REFERENCES source, observation TEXT, UNIQUE(product_id,source_id,observation));
 CREATE TABLE IF NOT EXISTS quarantine(digest TEXT PRIMARY KEY, reason TEXT);
 """
+MIN_LEGACY_NAME_LENGTH = 5  # Conservative review rule, pending calibration.
 FIELDS = {"uses","common_effects","serious_effects","precautions","contraindications","interactions"}
 CATEGORIES = {"MRP","retail","ceiling","scheme"}
 
@@ -232,7 +233,13 @@ def resolve(store, matcher, raw):
         return dict(result,status="catalog match unavailable",
                     suggestion=match["medicine_name"] if not fields and not re.search(r"[+\d/]",name) else None)
     candidate=match["medicine_name"]
+    # A short standalone reading can itself be a different valid brand.
+    if len(candidate) < MIN_LEGACY_NAME_LENGTH:
+        return dict(result,status="needs review",reason="short name ambiguous")
+    info=store.lookup_information(candidate)
+    if not info:
+        return dict(result,status="catalog match unavailable",reason="no active product reference")
     result.update(status="needs review",candidate=candidate,reason="name only")
-    if len(candidate)>3 and not fields:
-        result.update(status="candidate identified",information=store.lookup_information(candidate))
+    if not fields:
+        result.update(information=info)
     return result

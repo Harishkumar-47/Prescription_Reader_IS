@@ -258,3 +258,9 @@ For a private seeded development sample use the following command. Output includ
 ```
 
 See [the study protocol](docs/study.md) for reviewed browser fixtures, training, resume, calibration and final evaluation. [Validation](docs/validation.md) distinguishes development checks from independent results.
+
+### Reading uncertain handwriting
+
+The right column shows the raw reading and review status. With one checkpoint, a candidate triggers a repeat with a small white margin. With two checkpoints, the configured second model checks candidates instead. Disagreement suppresses product details. Neither procedure validates a prescription. Short legacy names and training labels lacking an active information record stay unresolved. These safeguards can also suppress real names.
+
+When several compatible products remain, open the card and check the spelling, strength and form before choosing a variant. The card labels that choice as unverified. The drawer lists the source and date for available fields. Price summaries compare only fresh observations for one product, category and identical pack. A single price stays a single price. No price feed is bundled. Restart Python after updating the code or bundled records.

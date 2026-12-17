@@ -43,6 +43,17 @@
       "country": "IN",
       "type": "manufacturer product list",
       "review": "reviewed extract"
+    },
+    {
+      "id": "micro-fever-20261217",
+      "url": "https://www.microlabsltd.com/therapy/fever-pain-management",
+      "publisher": "Micro Labs",
+      "revision": "Undated fever and pain product overview, accessed 2026-12-17",
+      "retrieved": "2026-12-17",
+      "rights": "Public manufacturer page, limited factual extract only. No bulk reuse assumed.",
+      "country": "IN",
+      "type": "manufacturer product overview",
+      "review": "reviewed extract"
     }
   ],
   "products": [
@@ -169,6 +180,13 @@
       "fields": {
         "uses": "For dry cough and associated upper respiratory symptoms.",
         "contraindications": "Includes hypersensitivity to an ingredient. Consult the full prescribing information for other restrictions."
+      }
+    },
+    {
+      "product": "in-dolo-650",
+      "source": "micro-fever-20261217",
+      "fields": {
+        "uses": "The manufacturer lists Dolo-650 for fever and pain."
       }
     }
   ],

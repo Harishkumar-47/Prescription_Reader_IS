@@ -227,6 +227,21 @@ $("undo").onclick=()=>{
   const row=excluded.pop();if(!row)return;
   items.push(row);active=row;show(row.page-1);cards();
 };
+// Prices arrive filtered for freshness and a single product from the local DB.
+function priceLabels(prices){
+  const packs=new Map();
+  for(const p of prices){
+    if(!(p.amount>0&&p.quantity>0)||p.availability!=="available"||p.currency!=="INR")continue;
+    const key=JSON.stringify([p.product,p.category,p.quantity,p.unit]);
+    if(!packs.has(key))packs.set(key,[]);
+    packs.get(key).push(p.amount);
+  }
+  return Array.from(packs,([key,values])=>{
+    const [,category,quantity,unit]=JSON.parse(key);
+    const lo=Math.min(...values),hi=Math.max(...values);
+    return category+" · ₹"+lo+(hi>lo?"–₹"+hi:"")+" / "+quantity+" "+unit;
+  });
+}
 function cards(){
   $("undo").hidden=!excluded.length;
   $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
@@ -235,7 +250,7 @@ function cards(){
     el(b,"em","Page "+row.page+" · "+row.status);
     el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
-    if(row.reason==="checkpoint disagreement"){
+    if(["checkpoint disagreement","crop disagreement"].includes(row.reason)){
       el(b,"span","Readings disagree · check the name");
       el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
       el(b,"span","Second OCR · "+(row.secondary||"Unreadable"));
@@ -244,15 +259,23 @@ function cards(){
       el(b,"span","Possible instructions · check the handwriting");
       preview(b,note);
     }
-    if(row.selection)el(b,"span","User choice · "+row.selection);
-    if(row.suggestion)el(b,"span","Similar spelling only · "+row.suggestion);
+    if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.strength+" "+row.product.identity.form);
+    if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
     if(!row.product&&row.candidate)el(b,"span","Exact formulation unresolved");
     const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction)el(b,"span","User correction only");
     else{
       if(composition(row)&&composition(row)!==row.candidate)el(b,"span",composition(row));
-      el(b,"span",row.error||row.product?.clinical.uses||row.information?.uses||"Information unavailable");
+      if(row.product){
+        const info=row.product.clinical;
+        const effects=[info.common_effects,info.serious_effects].filter(Boolean);
+        el(b,"span","Uses · "+(info.uses||"Information unavailable"));
+        el(b,"span","Side effects · "+(effects.length?effects.join(" "):"Information unavailable"));
+        const labels=priceLabels(row.product.prices);
+        el(b,"span",labels.join(" • ")||"Current price unavailable");
+        el(b,"em","View precautions and sources");
+      }else el(b,"span",row.error||row.information?.uses||"Information unavailable");
     }
   });
 }
@@ -266,7 +289,7 @@ function details(row,n){
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
-  if(row.secondary)el(evidence,"p","Second reading · "+row.secondary);
+  if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
   for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k+" · "+v.join(", ")+" (check)");
@@ -283,8 +306,11 @@ function details(row,n){
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
   if(row.options?.length&&!row.correction){
     el(f,"h3","Explicit product choice · unverified");
-    for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),()=>{
-      row.selection=id.id;cards();d.close();
+    for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{
+      const request=Symbol();row.lookup=request;
+      const {product}=await api("/api/product",{text:row.raw_text,id:id.id});
+      if(row.lookup!==request||!items.includes(row)||row.correction||!d.open||active!==row)return;
+      row.selection=id.id;row.product=product;cards();d.close();
     });
   }
   const fix=field(f,"Correct transcription","text",row.correction||"");
@@ -293,11 +319,15 @@ function details(row,n){
   button(f,"Confirm my correction",()=>{if(fix.value.trim()){row.selection=null;row.correction=fix.value.trim().slice(0,100);cards();d.close()}});
   if(!row.correction){
     const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
-    el(f,"h3","General information · selected facts only");
+    el(f,"h3",row.selection?"Your product choice · unverified":"General information · selected facts only");
+    const missing=[];
     for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":composition(row),"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
-      el(f,"strong",label);el(f,"p",value||"Information unavailable");
+      if(!value){missing.push(label);continue}
+      el(f,"strong",label);el(f,"p",value);
     }
+    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
     el(f,"h3","Indian prices");
+    for(const label of priceLabels(row.product?.prices||[]))el(f,"p",label);
     if(!row.product?.prices.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
     for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
     el(f,"h3","Sources");

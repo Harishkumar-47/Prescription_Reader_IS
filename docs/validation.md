@@ -39,3 +39,9 @@ No identity acceptance. No full-page p95 estimate. Protect against plausible but
 Frontend smoke and JavaScript syntax checks passed. Playwright extension connection timed out, local socket creation was denied and the offline npm cache lacked the runner. Browser suites and current screenshots remain unverified. Earlier screenshots and CI apply only to the older version.
 
 Final local run on 664d3a8 passed all 160 Python tests with two SWIG deprecation warnings in 290.72 seconds. A prior run hit a 40-second pdfinfo timeout. The isolated PDF and study retry passed 7/7 and the full rerun passed with processor limits unchanged.
+
+## 17 December 2026
+
+The seeded epoch3 run (seed 42, line proposals, same four development crops as December 16) retained the same raw outputs. The Azee crop still read Ace, but the short-name rule withheld the Ace candidate. Tusq stayed family-only after the padding check. Pan and Dolo 650 stayed unmatched. Exact transcription remained 1/4. Zero exact products identified. This run preceded the legacy length extension to four characters and addition of Dolo use information. No new weights or independent estimate. Single-model repeat reading adds inference cost and does not detect systematic mistakes.
+
+Playwright used the running local page with controlled OCR for a Crocin 650 mg tablet and genuine local catalog data. The card displayed use, adverse effects and unavailable price, the drawer included links, and the layout fit a 390-pixel viewport. No browser inference claim. The existing backend initially returned 404 on the new product endpoint and requires restart.

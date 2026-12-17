@@ -307,3 +307,35 @@ def test_manual_name_preserves_disconnected_letters(app):
     assert result["candidate"] is None and result["secondary"]=="Unknownword"
     with pytest.raises(ValueError,match="Multiple lines"):
         app.workspace.dispatch("/api/read",dict(image=pages.encoded(example()),name_only=True),"")
+
+
+def test_padding_variation_withholds_unstable_name(app):
+    readings=iter(["Crocin 650 mg tablet","Crocin 500 mg tablet"])
+    app.recognizer.predict=lambda _: (next(readings),b"")
+    im=example().crop((0,0,360,65))
+    row=app.workspace.dispatch("/api/read",{"image":pages.encoded(im),"name_only":True},"")
+    assert row["reason"]=="crop disagreement" and row["secondary"]=="Crocin 500 mg tablet"
+    assert row["product"] is row["candidate"] is row["information"] is None
+    assert row["options"]==[] and row["fields"]=={}
+
+
+@pytest.mark.parametrize("name",["Ace","Napa","Fexofast"])
+def test_short_or_label_only_reading_is_evidence_only(app,name):
+    row=catalog.resolve(app.store,app.matcher,name)
+    assert row["raw_text"]==name and row["status"] in ("needs review","catalog match unavailable")
+    assert not row["candidate"] and not row["information"]
+
+
+def test_explicit_choice_requires_compatible_active_reference(app):
+    def choice(text):
+        return app.workspace.dispatch("/api/product",dict(text=text,id="in-dolo-650"),"")["product"]
+    p=choice("Dolo")
+    assert p["sources"]["uses"]["publisher"]=="Micro Labs" and p["clinical"]["uses"]
+    assert p["prices"]==[] and "common_effects" not in p["clinical"]
+    for raw in ("Dolo 500 mg tablet","Dolo 650 mg capsule","Different","Dolo ER"):
+        with pytest.raises(ValueError):
+            choice(raw)
+    with app.store.connect() as db:
+        db.execute("UPDATE source SET enabled=0 WHERE id='micro-list'")
+    with pytest.raises(ValueError):
+        choice("Dolo")

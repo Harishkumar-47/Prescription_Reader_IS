@@ -1,4 +1,5 @@
 """Stateless analysis with explicit opt-in storage handled separately."""
+from PIL import ImageOps
 import hashlib
 import threading
 from pathlib import Path
@@ -37,6 +38,16 @@ class Workspace:
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
+        if path=="/api/product":
+            # Revalidate the requested variant against the current enabled catalog.
+            raw=payload.get("text")
+            if not isinstance(raw,str) or len(raw)>512:
+                raise ValueError("Invalid transcription.")
+            row=catalog.resolve(self.app.store,self.app.matcher,raw)
+            pid=payload.get("id")
+            if not any(option["id"]==pid for option in row["options"]):
+                raise ValueError("Product unavailable or incompatible with this reading.")
+            return {"product":catalog.products(self.app.store)[pid]}
         if path.startswith("/api/account/"):
             if not self.signins.acquire(False):
                 raise RuntimeError("Account busy. Retry shortly.")
@@ -80,15 +91,26 @@ class Workspace:
         if pdf:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
+        second=None
         if verifier and units and (row["candidate"] or row["fields"].get("form") or name_only):
             second=transcribe(verifier)
+            row["check_method"]="second checkpoint"
+        elif im is not None and units and row["candidate"]:
+            # A small white margin changes the resize without erasing strokes.
+            # Check apparent matches only. Never promote a failed first read.
+            chips=[im] if len(units)==1 else chips
+            second=" ".join(self.app.recognizer.predict(pages.encoded(
+                ImageOps.expand(chip, border=max(1,round(chip.height*.06)),fill="white")
+            ))[0] for chip in chips)
+            row["check_method"]="same checkpoint with padding"
+        if second is not None:
             row["secondary"]=second
             if norm(second)!=norm(raw):
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
                 row.update(status="unreadable",suggestion=None,candidate=None,information=None,product=None,options=[],
-                           reason="checkpoint disagreement",fields={},field_review=[])
+                           reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[])
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
         row.update(versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()),
