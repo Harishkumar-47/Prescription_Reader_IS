@@ -54,6 +54,28 @@
       "country": "IN",
       "type": "manufacturer product overview",
       "review": "reviewed extract"
+    },
+    {
+      "id": "nppa-ocid20",
+      "url": "https://nppa.gov.in/storage/uploads/archive/2019/01/workingsheet-18-5-16.pdf#page=22",
+      "publisher": "NPPA India",
+      "revision": "18 May 2016 worksheet, Ocid 20 capsule row 47. Historical identity only.",
+      "retrieved": "2026-12-18",
+      "rights": "Public reference, limited factual extract. No bulk reuse assumed.",
+      "country": "IN",
+      "type": "product identity",
+      "review": "reviewed extract"
+    },
+    {
+      "id": "nhs-omeprazole-20250917",
+      "url": "https://www.nhs.uk/medicines/omeprazole/",
+      "publisher": "NHS UK \u00b7 ingredient information",
+      "revision": "Omeprazole, reviewed 17 September 2025",
+      "retrieved": "2026-12-18",
+      "rights": "Public reference, limited factual extract. No bulk reuse assumed.",
+      "country": "GB",
+      "type": "ingredient guidance",
+      "review": "reviewed extract"
     }
   ],
   "products": [
@@ -133,6 +155,17 @@
       "composition": {
         "Paracetamol": "650 mg"
       }
+    },
+    {
+      "id": "in-ocid-20",
+      "brand": "Ocid",
+      "source": "nppa-ocid20",
+      "form": "capsule",
+      "strength": "20 mg",
+      "manufacturer": "Zydus Cadila",
+      "composition": {
+        "Omeprazole": "20 mg"
+      }
     }
   ],
   "clinical": [
@@ -187,6 +220,16 @@
       "source": "micro-fever-20261217",
       "fields": {
         "uses": "The manufacturer lists Dolo-650 for fever and pain."
+      }
+    },
+    {
+      "product": "in-ocid-20",
+      "source": "nhs-omeprazole-20250917",
+      "fields": {
+        "uses": "UK ingredient guidance: omeprazole reduces stomach acid and is used for heartburn, reflux and stomach ulcers.",
+        "common_effects": "Headache can occur.",
+        "serious_effects": "A severe allergic reaction can cause throat swelling or difficulty breathing. Seek emergency help for these symptoms.",
+        "precautions": "Discuss kidney or liver conditions and past reactions to proton pump inhibitors with a clinician."
       }
     }
   ],

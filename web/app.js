@@ -108,18 +108,26 @@ $("sample").onclick=async()=>{
 };
 // Keep the raw proposals intact. Only group a close, indented continuation
 // under a form-bearing line in the same column. Never infer a dose from OCR.
+function timing(row){
+  const readings=row.correctedFrequency??row.fields?.frequency??[];
+  if(readings.length!==1)return "";
+  const literal=readings[0];
+  const slots=literal.match(/^([0-9])\s*[-–—]\s*([0-9])\s*[-–—]\s*([0-9])$/);
+  return slots?literal+" · Possible timing: morning "+slots[1]+" · afternoon "+slots[2]+" · night "+slots[3]+" · confirm with prescriber"
+              :"Timing notation · "+literal+" · check original";
+}
 function reviewGroups(rows){
   const groups=[];
   for(const row of rows){
     const b=row.box;
     let parent;
-    if(b && row.source==="line proposals" && !row.separate && !row.correction &&
+    if(b && (row.source==="line proposals"||row.kind==="schedule") && !row.separate && (!row.correction||row.kind==="schedule") &&
        !row.selection && !row.product && !row.form_hint && !row.fields?.form?.length && !row.fields?.strength?.length){
-      const schedule=/^(?:[01½¼¾]+(?:\s*[-–+/]\s*[01½¼¾]+){1,3}|bd|bid|tds|tid|od|sos|daily)$/i.test(row.raw_text?.trim());
+      const schedule=row.kind==="schedule"||/^(?:[01½¼¾]+(?:\s*[-–+/]\s*[01½¼¾]+){1,3}|bd|bid|tds|tid|od|sos|daily)$/i.test(row.raw_text?.trim());
       if(schedule || (!row.candidate && !row.options?.length)){
         const possible=groups.filter(({item,notes})=>{
           const a=item.box;
-          if(!a || notes.length || item.page!==row.page || !(item.fields?.form?.length||item.form_hint))return false;
+          if(!a || notes.length || item.page!==row.page || item.kind==="schedule"||!(item.fields?.form?.length||item.form_hint||(schedule&&item.candidate)))return false;
           const gap=(b.y-a.y-a.h)/a.h, indent=(b.x-a.x)/a.w;
           return gap>=-.3 && gap<=.55 && b.y>a.y && b.h<=1.25*a.h &&
             b.x+b.w<=a.x+1.22*a.w && (schedule ? indent>=-.05 :
@@ -250,17 +258,19 @@ function cards(){
   reviewGroups(items).forEach(({item:row,notes},n)=>{
     const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
+    if(timing(row))el(b,"span",timing(row));
     if(["checkpoint disagreement","crop disagreement"].includes(row.reason)){
       el(b,"span","Readings disagree · check the name");
       el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
       el(b,"span","Second OCR · "+(row.secondary||"Unreadable"));
     }else el(b,"span","Read · "+(row.raw_text||"No readable text"));
     for(const note of notes){
-      el(b,"span","Possible instructions · check the handwriting");
+      el(b,"span",timing(note)||"Possible instructions · check the handwriting");
       preview(b,note);
     }
+    if(row.kind==="schedule")return;
     if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.strength+" "+row.product.identity.form);
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
     if(!row.product&&(row.candidate||row.options?.length))el(b,"span","Exact formulation unresolved");
@@ -292,6 +302,7 @@ function details(row,n){
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
+  if(timing(row))el(evidence,"p",timing(row));
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
@@ -300,8 +311,8 @@ function details(row,n){
     el(evidence,"strong","Possible instructions · grouping uncertain");
     preview(evidence,note);
     el(evidence,"p","Unverified OCR · "+(note.raw_text||"Unreadable"));
-    el(evidence,"p","Check the original. No dose or frequency confirmed.");
-    button(evidence,"Review as separate medicine",()=>{
+    el(evidence,"p",timing(note)||"Check the original. No dose or frequency confirmed.");
+    button(evidence,note.kind==="schedule"?"Detach timing marks":"Review as separate medicine",()=>{
       note.separate=true;d.close();cards();draw();
     });
   }
@@ -341,10 +352,12 @@ function details(row,n){
     const result=await lookup("/api/correction",{text});
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
-      information:null,options:result.options});
+      information:null,options:result.options,kind:result.kind,correctedFrequency:result.frequency});
     cards();details(row,n);
   });
-  if(!row.correction||row.selection){
+  if(row.kind==="schedule"){
+    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
+  }else if(!row.correction||row.selection){
     const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
     el(f,"h3",row.selection?"Your product choice · unverified":"General information · selected facts only");
     const missing=[];
@@ -369,7 +382,7 @@ function details(row,n){
 }
 $("save").onclick=async()=>{
   const reviewed=reviewGroups(items).map(({item,notes})=>({...item,
-    possibleInstructions:notes.map(({box,raw_text,secondary})=>({box,raw_text,secondary}))}));
+    possibleInstructions:notes.map(({box,raw_text,secondary,correction,fields,correctedFrequency})=>({box,raw_text,secondary,correction,frequency:correctedFrequency??fields.frequency}))}));
   try{await account("save",{items:reviewed,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
 };
 async function init(){

@@ -267,4 +267,10 @@ When several compatible products remain, open the card and check the spelling, s
 
 ### Correcting a failed reading
 
-Open the card, enter the name and any visible strength and form, and choose **Confirm my correction**. This preserves the OCR evidence. Choose a product separately only when supported by the original. An unmatched correction clears previous details. The reader treats a three-digit suffix such as the 650 in “Dolo 650 tablet” as a number without a confirmed unit. It can filter choices but cannot establish the strength or a tablet count. After a backend update, restart the server and reload the page to activate both lookup routes.
+Open the card, enter the name and any visible strength and form, and choose **Confirm my correction**. This preserves the OCR evidence. Choose a product separately only when supported by the original. An unmatched correction clears previous details. The reader treats a two- or three-digit suffix such as the 650 in “Dolo 650 tablet” as a number without a confirmed unit. It can filter choices but cannot establish the strength or a tablet count. After a backend update, restart the server and reload the page to activate both lookup routes.
+
+### Timing marks and short brand numbers
+
+Clear three-part binary timing marks on their own line can bypass the medicine-name reader. The app displays the literal pattern with a possible morning, afternoon and night interpretation for review. Check it with the prescriber before relying on it. Detach a wrongly grouped line in the details view. Unclear, overlapping or cursive marks may still require transcription correction.
+
+For a reviewed transcription such as `Cap Ocid 20`, enter the full line in **Correct transcription**. The bare number narrows catalog choices without assuming its unit. Select the product only if the source supports the exact formulation. Corrections preserve the original OCR and are excluded from automatic training.

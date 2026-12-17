@@ -359,3 +359,59 @@ def test_correction_requires_compatible_explicit_choice(app):
     assert catalog.parse("Crocin 650 mg tablet 1 tablet")[1]["dose"]==["1 tablet"]
     with pytest.raises(ValueError):
         call("  ")
+
+
+@pytest.mark.parametrize("raw",["Cap Ocid 20","Cap. OCID 20 1-0-0","Ocid-20"])
+def test_ocid_with_number_requires_review(app,raw):
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert row["fields"]["unconfirmed_number"]==["20"]
+    assert not row["product"] and "dose" not in row["fields"]
+    assert [o["id"] for o in row["options"]]==["in-ocid-20"]
+    detail=app.workspace.dispatch("/api/product",dict(id="in-ocid-20",text=raw),"")["product"]
+    assert detail["identity"]["composition"]=={"Omeprazole":"20 mg"}
+    assert detail["sources"]["uses"]["country"]=="GB" and detail["prices"]==[]
+
+
+@pytest.mark.parametrize("raw",["Cap Cild Zo","Cap Ocid 40","Ocid DSR 20","Tab Ocid 20","Cap Ocid 20 mg SR"])
+def test_unconfirmed_or_conflicting_readings_never_select_ocid(app,raw):
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert not row["product"] and not row["options"]
+
+
+def test_ingredient_guidance_cannot_apply_to_different_product(app):
+    seed=json.loads(Path("data/india.json").read_text())
+    seed["clinical"][-1]["product"]="in-dolo-650"
+    with pytest.raises(ValueError):
+        catalog.sync(app.store,json.dumps(seed).encode())
+
+
+@pytest.mark.parametrize("raw",["1-0-0","1 – 0 – 0","0-1-0","1 - 0 - 1"])
+def test_timing_is_not_a_medicine(app,raw):
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert row["kind"]=="schedule" and row["fields"]=={"frequency":[raw]}
+    assert not row["product"] and not row["candidate"]
+    inline=catalog.resolve(app.store,app.matcher,"Cap Ocid 20 "+raw)
+    assert inline["fields"]["frequency"]==[raw] and inline["options"]
+
+
+def test_timing_image_bypasses_word_recognizer(app):
+    im=Image.new("RGB",(180,48),"white")
+    draw=ImageDraw.Draw(im)
+    draw.line((14,7,14,40),fill="black",width=4)
+    for x in [33,101]:
+        draw.line((x,23,x+19,23),fill="black",width=3)
+    for x in [63,134]:
+        draw.ellipse((x,8,x+24,40),outline="black",width=4)
+    app.recognizer.predict=lambda _:pytest.fail("Unexpected medicine OCR on timing marks")
+    row=app.workspace.dispatch("/api/read",dict(image=pages.encoded(im)),"")
+    assert row["kind"]=="schedule" and row["raw_text"]=="1-0-0"
+    draw.rectangle((63,8,87,40),fill="black")
+    assert pages.schedule_marks(im) is None
+
+
+def test_fragmented_cursive_clustering():
+    im=Image.new("RGB",(380,44),"white")
+    draw=ImageDraw.Draw(im)
+    for l,r in [(4,30),(48,104),(112,120),(163,181),(199,212),(232,280),(306,368)]:
+        draw.line((l,3,r,40),fill="black",width=3)
+    assert len(pages.word_crops(im))==3

@@ -56,7 +56,9 @@ def sync(store, raw):
             for s in data["sources"]:
                 require(all(s[k] for k in ("id","publisher","url","revision","retrieved","rights","country","type","review")))
                 url = urlsplit(s["url"])
-                require(url.scheme == "https" and url.hostname and not url.username and s["country"]=="IN")
+                require(url.scheme == "https" and url.hostname and not url.username and
+                        (s["country"]=="IN" or (s["country"]=="GB" and
+                         s["type"]=="ingredient guidance" and url.hostname=="www.nhs.uk")))
                 require(s["review"]=="reviewed extract" and date.fromisoformat(s["retrieved"]) <= date.today())
                 insert(db,"source","id=?", [s["id"], dumps(s)])
             for item in data["products"]:
@@ -65,6 +67,8 @@ def sync(store, raw):
                 require(all(isinstance(v,str) and v.strip() for v in [item["brand"],item["form"],item["id"],*item.get("aliases",[])]))
                 require(all(isinstance(item.get(k,""),str) for k in ("release","strength","route","family","manufacturer")))
                 require(isinstance(item["composition"],dict))
+                publisher=db.execute("SELECT metadata FROM source WHERE id=?",(item["source"],)).fetchone()
+                require(publisher and json.loads(publisher[0])["country"]=="IN")
                 # Older installations predate the TUSQ-Dx family label. Match
                 # the entire previous identity and keep the local enabled flag.
                 if item["id"] == "in-tusq-dx-liquid" and item.get("family") == "Tusq":
@@ -80,6 +84,13 @@ def sync(store, raw):
                     db.execute("INSERT OR IGNORE INTO ingredient VALUES (?)",(name,))
                     insert(db,"composition","product_id=? AND ingredient_id=?", [item["id"],name,strength])
             for record in data["clinical"]:
+                src=db.execute("SELECT metadata FROM source WHERE id=?",(record["source"],)).fetchone()
+                require(src)
+                meta=json.loads(src[0])
+                if meta["country"]!="IN":
+                    identity=db.execute("SELECT identity FROM product WHERE id=?",(record["product"],)).fetchone()
+                    require(identity and meta["url"]=="https://www.nhs.uk/medicines/omeprazole/" and
+                            json.loads(identity[0])["composition"]=={"Omeprazole":"20 mg"})
                 for k,v in record["fields"].items():
                     require(k in FIELDS and isinstance(v,str) and v.strip())
                     row = db.execute("SELECT content FROM clinical WHERE product_id=? AND field=?",(record["product"],k)).fetchone()
@@ -140,7 +151,7 @@ def products(store):
 PATTERNS = {
     "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?(?!\w)",
     "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?)\b",
-    "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|\d-\d-\d)\b",
+    "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
     "form":r"\b(?:tablet|tab|capsule|cap|syrup|suspension|liquid|injection)\b",
@@ -199,11 +210,13 @@ def resolve(store, matcher, raw):
                 candidate=None,product=None,options=[],information=None,review_required=True)
     if any(c.isalpha() and not c.isascii() for c in raw):
         return dict(result,status="unsupported")
+    if not name and "frequency" in fields:
+        return dict(result,status="schedule · check timing",reason="schedule only",kind="schedule")
     if not re.search("[A-Za-z]{2}",name):
         return result
     choices=[]
     family=None
-    suffix=re.fullmatch(r"(.+?)[ -](\d{3,})",name)
+    suffix=re.fullmatch(r"(.+?)[ -](\d{2,})",name)
     if suffix and "strength" not in fields:
         name,number=suffix.groups()
         fields["unconfirmed_number"]=[number]

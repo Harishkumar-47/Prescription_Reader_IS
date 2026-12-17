@@ -46,7 +46,8 @@ class Workspace:
             row=catalog.resolve(self.app.store,self.app.matcher,raw)
             if path=="/api/correction":
                 # User text can narrow choices, never select a product automatically.
-                return {"options":row["options"],"catalog":catalog.snapshot(self.app.store)}
+                return {"options":row["options"],"catalog":catalog.snapshot(self.app.store),
+                        "frequency":row["fields"].get("frequency",[]),"kind":row.get("kind")}
             pid=payload.get("id")
             if not any(option["id"]==pid for option in row["options"]):
                 raise ValueError("Product unavailable or incompatible with this reading.")
@@ -85,6 +86,12 @@ class Workspace:
             self.processing.release()
 
     def read(self,value,pdf,im=None, *, name_only=False):
+        marks=pages.schedule_marks(im) if im is not None and not name_only else None
+        if marks:
+            row=catalog.resolve(self.app.store,self.app.matcher,marks)
+            row.update(check_method="timing mark shapes",word_count=0,name_only=False,
+                       versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()))
+            return row
         units=[value]
         if im is not None:
             chips=pages.word_crops(im)

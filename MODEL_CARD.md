@@ -37,7 +37,7 @@ Freeze the document list, references, thresholds and model hashes first. Predecl
 
 ## Data coverage
 
-See [sources](docs/sources.md). There are six structured Indian product entries, six with at least a sourced use, zero current price observations, and 84 separate legacy reference names including generics. Do not sum these overlapping counts. The catalog includes no guarantee of market availability. Legacy URLs and clinical coverage require further professional review. More licensed data, clinical review, page annotations and independent testing are required.
+See [sources](docs/sources.md). There are seven structured Indian product entries, seven with at least a sourced use, zero current price observations, and 84 separate legacy reference names including generics. Do not sum these overlapping counts. The catalog includes no guarantee of market availability. Legacy URLs and clinical coverage require further professional review. More licensed data, clinical review, page annotations and independent testing are required.
 
 ### December 16 decision
 

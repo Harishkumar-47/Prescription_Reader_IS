@@ -134,6 +134,48 @@ def lines(im):
     return result
 
 
+def schedule_marks(im):
+    """Recognize only clear binary digit/dash patterns as tentative timing marks."""
+    if im.width < 2*im.height or im.width > 14*im.height:
+        return None
+    ink=ink_mask(im)
+    spans=bands(ink.sum(0),1,0)
+    if len(spans)!=5:
+        return None
+    boxes=[]
+    for left,right in spans:
+        rows=ink[:,left:right].any(1).nonzero()[0]
+        boxes.append((left,int(rows[0]),right,int(rows[-1])+1))
+    digits=boxes[::2]
+    height=max(b-t for _,t,_,b in digits)
+    if height<10 or height<im.height*.32 or max(t for _,t,_,_ in digits)-min(t for _,t,_,_ in digits)>.32*height:
+        return None
+    mid=sum((t+b)/2 for _,t,_,b in digits)/3
+    for l,t,r,b in boxes[1::2]:
+        if r-l<max(3*(b-t),.22*height) or b-t>.24*height or abs((b+t)/2-mid)>.28*height:
+            return None
+    marks=[]
+    for l,t,r,b in digits:
+        if b-t<height*.65:
+            return None
+        part=ink[t:b,l:r]
+        if r-l<=.28*(b-t) and part.any(1).all():
+            marks.append("1")
+        elif .38*(b-t)<=r-l<=1.35*(b-t):
+            # A zero needs ink around a clear centre on both axes.
+            h,w=part.shape
+            strip=part[h*2//5:h*3//5]
+            centre=part[:,w*2//5:w*3//5]
+            if (strip[:,w*2//5:w*3//5].any() or not strip[:,:w//3].any()
+                    or not strip[:,2*w//3:].any() or not centre[:h//3].any()
+                    or not centre[2*h//3:].any()):
+                return None
+            marks.append("0")
+        else:
+            return None
+    return "-".join(marks)
+
+
 def word_crops(im):
     """Associate consecutive word crops within one selected line only."""
     ink=ink_mask(im)
@@ -146,6 +188,12 @@ def word_crops(im):
         raise ValueError("Multiple lines detected. Select one medicine line.")
     height=rows[-1][1]-rows[0][0]
     spans=bands(ink.sum(0),1,max(2,int(height*.32)))
+    # Broken cursive often leaves small islands of ink. Rejoin only when
+    # wider whitespace still separates groups, rather than merging a line.
+    if len(spans)>=4:
+        joined=bands(ink.sum(0),1,max(2,int(height*.55)))
+        if len(joined)>=2 and any(b-a<height*.65 for a,b in spans):
+            spans=joined
     if not spans or len(spans)>16 or any(b-c>2*height for (_,c),(b,_) in zip(spans,spans[1:])):
         raise ValueError("Select a shorter, single-column medicine line.")
     if len(spans)==1:

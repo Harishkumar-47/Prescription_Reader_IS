@@ -31,10 +31,14 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## Reproducible local SHA-256 inventory
 
 - data/medicines.csv 77d65a198ddc1378bee5dec6aadd58c4148973c40a3b955feaac7d009482565d
-- data/india.json 1e7a96e4b96b859e81730879d0cbadbb2921da7dac291b0093ddc2ceb6ef5f71
+- data/india.json 25412e9da0948a88c795ef80a138b88a4a4982c138cd7eb011040ba69aca30e9
 - web/handwriting.json a04afc9bb0b6ebf38cb1435a9c6978699950d7c57766d36bf33e629d0c3b4c96
 - docs/rxhandbd-counts.json 741b8cfa5edcb4dc2992cd38b68721b4e5e751b711c3fb7284b828f77f54f542
 
 ### 17 December 2026
 
 [Micro Labs fever and pain overview](https://www.microlabsltd.com/therapy/fever-pain-management) explicitly identifies Dolo-650. The local extract adds one use field only, linked by product ID. This undated manufacturer page supplies no current pack price or complete adverse effect information. No other strength inherits that statement. Six structured Indian identities have a sourced use, four have serious-effect text, zero have current prices. Coverage outside this small reference is unknown.
+
+### 18 December 2026
+
+The [NPPA India worksheet, page 22](https://nppa.gov.in/storage/uploads/archive/2019/01/workingsheet-18-5-16.pdf#page=22) identifies Ocid 20 mg capsules and omeprazole. The [Zydus 2025 product list](https://www.zydushealthcare.com/wp-content/uploads/2025/09/Product-List-GST-change.pdf#page=10) also distinguishes Ocid 20 from Ocid DSR. Historical prices were excluded. One Indian identity was added. Only that matching single ingredient and quantity can use the supplementary [NHS UK omeprazole guidance](https://www.nhs.uk/medicines/omeprazole/). This is general ingredient guidance, with no claim about Indian indications or personal suitability. The [Goa FDA booklet](https://dfda.goa.gov.in/images/PDF-DOCUMENTS/indianpharma.pdf#page=5) illustrates three timing positions. The UI presents a tentative reading requiring confirmation. No online photos or private prescription images were added to training.
