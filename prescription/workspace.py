@@ -47,7 +47,9 @@ class Workspace:
             if path=="/api/correction":
                 # User text can narrow choices, never select a product automatically.
                 return {"options":row["options"],"catalog":catalog.snapshot(self.app.store),
-                        "frequency":row["fields"].get("frequency",[]),"kind":row.get("kind")}
+                        "frequency":row["fields"].get("frequency",[]),"kind":row.get("kind"),
+                        "suggestion":row.get("suggestion"),"proposed_text":row.get("proposed_text"),
+                        "reason":row.get("reason"),"information":row.get("information")}
             pid=payload.get("id")
             if not any(option["id"]==pid for option in row["options"]):
                 raise ValueError("Product unavailable or incompatible with this reading.")
@@ -105,10 +107,10 @@ class Workspace:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
         second=None
-        if verifier and units and (row["candidate"] or row["fields"].get("form") or name_only):
+        if verifier and units and (row["candidate"] or row.get("suggestion") or row["fields"].get("form") or name_only):
             second=transcribe(verifier)
             row["check_method"]="second checkpoint"
-        elif im is not None and units and row["candidate"]:
+        elif im is not None and units and (row["candidate"] or row.get("suggestion")):
             # A small white margin changes the resize without erasing strokes.
             # Check apparent matches only. Never promote a failed first read.
             chips=[im] if len(units)==1 else chips
@@ -122,7 +124,7 @@ class Workspace:
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
-                row.update(status="unreadable",suggestion=None,candidate=None,information=None,product=None,options=[],
+                row.update(status="unreadable",suggestion=None,proposed_text=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[])
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]

@@ -122,7 +122,7 @@ function reviewGroups(rows){
     const b=row.box;
     let parent;
     if(b && (row.source==="line proposals"||row.kind==="schedule") && !row.separate && (!row.correction||row.kind==="schedule") &&
-       !row.selection && !row.product && !row.form_hint && !row.fields?.form?.length && !row.fields?.strength?.length){
+       !row.selection && !row.suggestion && !row.product && !row.form_hint && !row.fields?.form?.length && !row.fields?.strength?.length){
       const schedule=row.kind==="schedule"||/^(?:[01½¼¾]+(?:\s*[-–+/]\s*[01½¼¾]+){1,3}|bd|bid|tds|tid|od|sos|daily)$/i.test(row.raw_text?.trim());
       if(schedule || (!row.candidate && !row.options?.length)){
         const possible=groups.filter(({item,notes})=>{
@@ -271,14 +271,17 @@ function cards(){
       preview(b,note);
     }
     if(row.kind==="schedule")return;
-    if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.strength+" "+row.product.identity.form);
+    if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.brand+" "+row.product.identity.strength+" "+row.product.identity.form);
+    if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+    if(row.reason==="no compatible formulation")el(b,"span","Conflicting details · check strength, form and route");
+    if(row.reason==="ingredient only"&&!row.selection)el(b,"span","Ingredient found · brand unconfirmed");
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
-    if(!row.product&&(row.candidate||row.options?.length))el(b,"span","Exact formulation unresolved");
+    if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
     const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
-    if(row.correction&&!row.selection)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
-    if(!row.correction||row.selection){
+    if(row.correction&&!row.selection&&!row.information&&!row.suggestion)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
+    if(!row.correction||row.selection||row.information){
       if(composition(row)&&composition(row)!==row.candidate)el(b,"span",composition(row));
       if(row.product){
         const info=row.product.clinical;
@@ -333,7 +336,8 @@ function details(row,n){
     }
   }
   if(row.options?.length){
-    el(f,"h3","Explicit product choice · unverified");
+    el(f,"h3",row.reason==="ingredient only"?"Catalog products with this ingredient":"Explicit product choice · unverified");
+    if(row.reason==="ingredient only")el(f,"p","The ingredient does not establish a brand. Choose only if the original identifies that product.");
     for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{
       const result=await lookup("/api/product",{text:row.correction||row.raw_text,id:id.id});
       if(!result)return;
@@ -344,20 +348,28 @@ function details(row,n){
   const fix=field(f,"Correct transcription","text",row.correction||"");
   fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
+  if(row.suggestion&&row.proposed_text){
+    el(f,"p","Similar spelling only. Compare the original crop before correcting.");
+    button(f,"Copy spelling · "+row.suggestion,()=>{
+      fix.value=row.proposed_text;fix.oninput();fix.focus();
+    });
+  }
   fix.maxLength=100;
   fix.oninput=()=>{row.lookup=null;feedback.textContent=""};
   button(f,"Confirm my correction",async()=>{
     const text=fix.value.trim();
+    if(text.length>100){feedback.textContent="Use a shorter transcription.";return}
     if(!text){feedback.textContent="Enter the spelling you checked.";return}
     const result=await lookup("/api/correction",{text});
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
-      information:null,options:result.options,kind:result.kind,correctedFrequency:result.frequency});
+      information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
+      reason:result.reason,suggestion:result.suggestion,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
   if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
-  }else if(!row.correction||row.selection){
+  }else if(!row.correction||row.selection||row.information){
     const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
     el(f,"h3",row.selection?"Your product choice · unverified":"General information · selected facts only");
     const missing=[];
@@ -398,7 +410,7 @@ async function init(){
     const notice=$("catalogNotice");
     notice.hidden=state.catalog_lookup_version===1;
     if(!notice.hidden)notice.textContent="Older server detected. Restart the Python app and reload before reviewing medicine matches or looking up corrections.";
-    session.names=state.medicines.map(r=>r.name);
+    session.names=state.catalog_names||state.medicines.map(r=>r.name);
     $("accountLink").onclick=e=>{
       if(session.user||!pages.length)return;
       e.preventDefault();

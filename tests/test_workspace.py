@@ -415,3 +415,40 @@ def test_fragmented_cursive_clustering():
     for l,r in [(4,30),(48,104),(112,120),(163,181),(199,212),(232,280),(306,368)]:
         draw.line((l,3,r,40),fill="black",width=3)
     assert len(pages.word_crops(im))==3
+
+
+@pytest.mark.parametrize("text,expected",[
+    ("Tab. Crocinn 650 mg 1-0-0","Tab. Crocin 650 mg 1-0-0"),
+    ("Cap Omeprrazole 20","Cap Omeprazole 20"),
+    ("Ketotabf","Ketotab"),("Atrizine","Atrizin")])
+def test_catalog_spelling_preserves_written_fields(app,text,expected):
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert row["proposed_text"]==expected and row["raw_text"]==text
+    assert not row["product"] and not row["candidate"] and not row["options"]
+    assert not row["information"] and row["status"]=="needs review"
+
+
+@pytest.mark.parametrize("text",["Tab. Crocinn 750 mg","Crocinn 650 mg capsule","Crocinn ER",
+    "Crocinn + other","Cild Zo","1-0-0","Crocinn 650 mg 5 ml tablet","Crocinn 650 mg + 50 mg"])
+def test_no_spelling_proposal_on_conflict(app,text):
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert not row.get("suggestion") and not row["product"]
+
+
+def test_generic_is_not_a_product_or_substitution(app):
+    row=catalog.resolve(app.store,app.matcher,"Cap Omeprazole 20 mg")
+    assert row["candidate"]=="Omeprazole" and row["reason"]=="ingredient only"
+    assert not row["product"] and [p["id"] for p in row["options"]]==["in-ocid-20"]
+    assert not catalog.resolve(app.store,app.matcher,"Dextromethorphan hydrobromide")["options"]
+    assert {"Omeprazole","Ocid","Tusq Dx"} <= set(app.state()["catalog_names"])
+    with app.store.connect() as db:
+        db.execute("UPDATE source SET enabled=0 WHERE id='nppa-ocid20'")
+    assert "Omeprazole" not in app.state()["catalog_names"]
+    assert not catalog.resolve(app.store,app.matcher,"Cap Omeprrazole 20").get("suggestion")
+
+
+def test_spelling_disagreement_withholds_edit(app):
+    app.recognizer.predict=lambda _:("Ketotabf",b"")
+    app.pipeline.verifier=SimpleNamespace(predict=lambda _:("Ketotaf",b""))
+    row=app.workspace.read("","")
+    assert not row["suggestion"] and not row["proposed_text"]

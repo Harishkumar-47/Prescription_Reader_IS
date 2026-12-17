@@ -4,6 +4,7 @@ import argparse
 import threading
 from http.cookies import SimpleCookie
 from prescription.workspace import Workspace
+from prescription import catalog
 import json
 import importlib.util
 import mimetypes
@@ -50,13 +51,18 @@ class Application:
         self.workspace = Workspace(self)
 
     def state(self):
+        reference=self.store.reference_entries()
+        names={r["name"] for r in reference}
+        for product in catalog.products(self.store).values():
+            names.update(catalog.product_names(product["identity"]))
         return {
+            "catalog_names":sorted(names,key=str.casefold),
             "model_available": self.model_available,
             "readiness": self.workspace.readiness(),
             "catalog_lookup_version": 1,
             "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
-            "medicines": self.store.reference_entries(),
+            "medicines": reference,
             "records": [],
         }
 

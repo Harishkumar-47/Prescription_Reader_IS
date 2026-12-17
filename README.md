@@ -274,3 +274,9 @@ Open the card, enter the name and any visible strength and form, and choose **Co
 Clear three-part binary timing marks on their own line can bypass the medicine-name reader. The app displays the literal pattern with a possible morning, afternoon and night interpretation for review. Check it with the prescriber before relying on it. Detach a wrongly grouped line in the details view. Unclear, overlapping or cursive marks may still require transcription correction.
 
 For a reviewed transcription such as `Cap Ocid 20`, enter the full line in **Correct transcription**. The bare number narrows catalog choices without assuming its unit. Select the product only if the source supports the exact formulation. Corrections preserve the original OCR and are excluded from automatic training.
+
+### Compare handwriting with the local list
+
+The dashboard searches the bundled CSV plus enabled product brands, aliases and single-ingredient names in SQLite. The stock catalog exposes 89 distinct lookup strings, including overlapping brand and ingredient references. Only seven Indian product records have structured details. Extend coverage with reviewed imports using the sync instructions above. Uploads and corrections never expand this list automatically.
+
+A similar spelling is review-only. Select the card and use **Copy spelling** to preview a proposed correction with the original numbers and instructions. Check the image before confirming the edit. Incompatible strengths, forms, release types and routes prevent the corresponding product match. A generic name can filter product choices but never establishes a particular brand. A name-only training label supplies no medicine facts. Details and dated pack prices require active reference records.

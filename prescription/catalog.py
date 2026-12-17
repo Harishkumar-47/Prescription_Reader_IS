@@ -7,6 +7,9 @@ import sqlite3
 from datetime import date
 from urllib.parse import urlsplit
 
+from prescription.matching import MedicineMatcher
+from prescription.reference import normalize_name
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS source(id TEXT PRIMARY KEY, metadata TEXT, enabled INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS product(id TEXT PRIMARY KEY, source_id TEXT REFERENCES source, brand TEXT, identity TEXT, enabled INTEGER DEFAULT 1);
@@ -204,6 +207,60 @@ def parse(raw):
     return name.strip(" .,;"),fields
 
 
+def product_names(identity):
+    """Only single ingredient products are searchable by one generic name."""
+    yield identity["brand"]
+    yield from identity.get("aliases", [])
+    if len(identity["composition"]) == 1:
+        yield from identity["composition"]
+
+
+def compatible(identity, fields):
+    if any(len(v) > 1 for v in fields.values()):
+        return False
+    if "unconfirmed_number" in fields:
+        number = re.escape(fields["unconfirmed_number"][0])
+        if not re.fullmatch(number + r"\s*(mg|mcg|g)", identity.get("strength", ""), re.I):
+            return False
+    if identity["form"] == "tablet" and any(v.lower().endswith("ml") for v in fields.get("dose", [])):
+        return False
+    return all(key not in fields or canonical(fields[key][0]) == canonical(identity.get(key, ""))
+               for key in ("strength", "form", "release", "route"))
+
+
+def comparison(store, matcher, active, name, fields, raw):
+    """Rank spellings together, then check evidence before offering an edit."""
+    if len(name)<MIN_LEGACY_NAME_LENGTH or not re.fullmatch(r"[A-Za-z]+(?:[ -][A-Za-z]+)*",name):
+        return {}
+    names=set(matcher.names.values())
+    for product in active:
+        names.update(product_names(product["identity"]))
+    combined=MedicineMatcher(({"medicine_name":n} for n in sorted(names)),
+                             threshold=matcher.threshold,margin=matcher.margin)
+    match=combined.match(name)
+    target=match["medicine_name"]
+    if match["reason"]!="fuzzy_reference_match" or len(target)<MIN_LEGACY_NAME_LENGTH:
+        return {}
+    linked=[p["identity"] for p in active
+            if any(normalize_name(n)==normalize_name(target) for n in product_names(p["identity"]))]
+    if linked:
+        if not any(compatible(i,fields) for i in linked):
+            return {}
+    elif fields:
+        return {}
+    else:
+        # An inactive structured brand cannot reappear via the older CSV.
+        with store.connect() as db:
+            if db.execute("SELECT 1 FROM product WHERE brand=? COLLATE NOCASE",(target,)).fetchone():
+                return {}
+    # Keep all original numbers, units and instructions in the proposed edit.
+    pattern=r"(?<![A-Za-z])"+re.escape(name)+r"(?![A-Za-z])"
+    edited,count=re.subn(pattern,lambda _:target,raw,flags=re.I)
+    if count!=1:
+        return {}
+    return dict(suggestion=target,proposed_text=edited,status="needs review",reason="similar spelling only")
+
+
 def resolve(store, matcher, raw):
     name,fields=parse(raw)
     result=dict(raw_text=raw,fields=fields,field_review=list(fields),status="unreadable",
@@ -221,45 +278,41 @@ def resolve(store, matcher, raw):
         name,number=suffix.groups()
         fields["unconfirmed_number"]=[number]
         result["field_review"]=list(fields)
-    for row in products(store).values():
+    active=list(products(store).values())
+    generic=[]
+    for row in active:
         identity=row["identity"]
         if name.casefold()==identity.get("family","").casefold():
             family=identity["family"]
         if name.casefold() in [n.casefold() for n in [identity["brand"],*identity.get("aliases",[])]]:
             choices.append(row)
+        elif len(identity["composition"])==1 and name.casefold()==next(iter(identity["composition"])).casefold():
+            generic.append(row)
     if not choices and family:
         return dict(result,status="needs review",candidate=family,reason="family only")
-    if choices:
-        result.update(candidate=choices[0]["identity"]["brand"],status="needs review",
-                      reason="verify strength, formulation and route")
-        if any(len(v)>1 for v in fields.values()):
-            return result
-        options=[]
-        for row in choices:
-            ident=row["identity"]
-            if "unconfirmed_number" in fields:
-                observed=fields["unconfirmed_number"][0]
-                if not re.fullmatch(re.escape(observed)+r"\s*(mg|mcg|g)",ident.get("strength",""),re.I):
-                    continue
-            if any(k in fields and canonical(fields[k][0])!=canonical(ident.get(k,""))
-                   for k in ("strength","form","release","route")):
-                continue
-            options.append(row)
+    if choices or generic:
+        ingredient_only=not choices
+        rows=choices or generic
+        options=[row for row in rows if compatible(row["identity"],fields)]
+        candidate=next(iter(rows[0]["identity"]["composition"])) if ingredient_only else rows[0]["identity"]["brand"]
+        result.update(candidate=candidate,status="needs review",
+                      reason="ingredient only" if ingredient_only else "verify strength, formulation and route")
         result["options"]=[{k:r["identity"].get(k,"") for k in
                             ("id","brand","strength","form","release","manufacturer")} for r in options]
-        if len(options)==1 and "strength" in fields and "form" in fields:
+        if ingredient_only and not fields:
+            result["information"]=store.lookup_information(candidate)
+        if not options:
+            result.update(candidate=None,reason="no compatible formulation")
+        elif not ingredient_only and len(options)==1 and "strength" in fields and "form" in fields:
             ident=options[0]["identity"]
-            if (not ident.get("release") or fields.get("release")) and not any(
-                    v.lower().endswith("ml") and ident["form"]=="tablet" for v in fields.get("dose",[])):
+            if not ident.get("release") or fields.get("release"):
                 result.update(product=options[0],status="candidate identified",reason="compatible observed fields")
         return result
-    if "unconfirmed_number" in fields:
-        return dict(result,status="catalog match unavailable",reason="unresolved numeric suffix")
     match=matcher.match(name)
-    if match["reason"]!="exact_reference_match":
-        # Keep unresolved text verbatim. Similarity alone cannot identify a medicine.
-        return dict(result,status="catalog match unavailable",
-                    suggestion=match["medicine_name"] if not fields and not re.search(r"[+\d/]",name) else None)
+    if "unconfirmed_number" in fields or match["reason"]!="exact_reference_match":
+        result["status"]="catalog match unavailable"
+        result.update(comparison(store,matcher,active,name,fields,raw))
+        return result
     candidate=match["medicine_name"]
     # A short standalone reading can itself be a different valid brand.
     if len(candidate) < MIN_LEGACY_NAME_LENGTH:
