@@ -72,6 +72,26 @@ class AppTests(unittest.TestCase):
         self.assertEqual(state["detection"]["mode"], "manual")
         self.assertEqual(state["medicines"][0]["name"], "Aceta")
 
+    def test_correction_and_product_http_contract(self):
+        from prescription import catalog
+        catalog.sync(self.app.store, Path("data/india.json").read_bytes())
+        self.assertEqual(json.loads(self.request("GET", "/api/state")[1])["catalog_lookup_version"], 1)
+        reading = {"text": "Dolo 650 tablet"}
+        status, body = self.request("POST", "/api/correction", reading)
+        self.assertEqual(status, 200)
+        choices = json.loads(body)
+        self.assertNotIn("product", choices)
+        choice = dict(reading, id=choices["options"][0]["id"])
+        status, body = self.request("POST", "/api/product", choice)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data["catalog"], choices["catalog"])
+        self.assertEqual(data["product"]["identity"]["id"], "in-dolo-650")
+        self.assertIn("uses", data["product"]["sources"])
+        self.assertEqual(data["product"]["prices"], [])
+        self.assertEqual(self.request("POST", "/api/product", dict(choice, text="Dolo 500 tablet"))[0], 400)
+        self.assertEqual(self.request("POST", "/api/correction", reading, origin="https://example.org")[0], 403)
+
     def test_recognize_review_and_export(self):
         status, data = self.request("POST", "/api/recognize", {"image": "test-image"})
         self.assertEqual(status, 200)

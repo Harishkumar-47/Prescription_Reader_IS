@@ -53,6 +53,7 @@ class Application:
         return {
             "model_available": self.model_available,
             "readiness": self.workspace.readiness(),
+            "catalog_lookup_version": 1,
             "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
             "medicines": self.store.reference_entries(),

@@ -382,6 +382,9 @@ async function init(){
   if(path==="/"){
     const state=await api("/api/state");
     readiness(state.readiness);
+    const notice=$("catalogNotice");
+    notice.hidden=state.catalog_lookup_version===1;
+    if(!notice.hidden)notice.textContent="Older server detected. Restart the Python app and reload before reviewing medicine matches or looking up corrections.";
     session.names=state.medicines.map(r=>r.name);
     $("accountLink").onclick=e=>{
       if(session.user||!pages.length)return;

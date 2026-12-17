@@ -61,3 +61,10 @@ assert.deepEqual([...labelsFor([pack,{...pack,amount:15},{...pack,amount:2,quant
 vm.runInContext('items=[{page:1,fields:{},status:"candidate identified",product:{identity:{composition:{}},clinical:{uses:"Test use",serious_effects:"Test warning"},prices:[]}}];cards()',ctx);
 const summary=nodes.cards.children[0].children.map(c=>c.textContent);
 assert.ok(summary.includes("Uses · Test use")&&summary.includes("Side effects · Test warning")&&summary.includes("Current price unavailable"));
+ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[]})});
+await vm.runInContext("init()",ctx);
+assert.equal(nodes.catalogNotice.hidden,false);
+assert.match(nodes.catalogNotice.textContent,/Restart/);
+ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[],catalog_lookup_version:1})});
+await vm.runInContext("init()",ctx);
+assert.equal(nodes.catalogNotice.hidden,true);

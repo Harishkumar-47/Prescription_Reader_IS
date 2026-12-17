@@ -53,3 +53,5 @@ The focused workspace run passed 52 tests including bare numeric suffixes, stren
 ### Direct development crop comparison
 
 Epoch3, CPU, two threads, one full crop per call encoded with pages.encoded, no layout stage. Compared original RGB, grayscale autocontrast with 1 percent cutoff and a white border of max(2, height // 8) pixels. All three read one of four correctly ignoring case. Azee became Ace and Pan became Pain on every pass. Dolo 650 became Dalo Gso, Dolo Gso and Dalo Gso respectively. Tusq read Tusq, tusq and Tusq. No default processing change or new model. These are reused development crops, not independent accuracy evidence.
+
+Final local rerun passed 175 Python tests with two SWIG deprecation warnings, plus the Node frontend smoke tests. The in-memory HTTP handler test exercises correction and explicit product lookup, incompatible numbers and cross-origin rejection. The dashboard now warns if a running backend lacks the catalog lookup version. The Playwright extension timed out on the live recheck.
