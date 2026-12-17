@@ -49,3 +49,7 @@ Playwright used the running local page with controlled OCR for a Crocin 650 mg t
 ### Correction workflow
 
 The focused workspace run passed 52 tests including bare numeric suffixes, strength and form conflicts, rejected empty corrections and explicit selection. Playwright exercised the updated UI with controlled OCR and intercepted lookup responses built from the updated Python handlers. The original reading remained visible, no automatic product choice appeared, explicit selection showed the local manufacturer summary and an unknown correction cleared it. The older listening server gave 404 for both lookup routes. The new live route integration test in browser/reader.spec.cjs requires restarting that server or running in CI.
+
+### Direct development crop comparison
+
+Epoch3, CPU, two threads, one full crop per call encoded with pages.encoded, no layout stage. Compared original RGB, grayscale autocontrast with 1 percent cutoff and a white border of max(2, height // 8) pixels. All three read one of four correctly ignoring case. Azee became Ace and Pan became Pain on every pass. Dolo 650 became Dalo Gso, Dolo Gso and Dalo Gso respectively. Tusq read Tusq, tusq and Tusq. No default processing change or new model. These are reused development crops, not independent accuracy evidence.
