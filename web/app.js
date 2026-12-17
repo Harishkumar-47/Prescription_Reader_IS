@@ -17,6 +17,8 @@ async function api(path,payload,signal){
   const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(30000)};
   if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const r=await fetch(path,options);
+  if(r.status===404&&["/api/correction","/api/product"].includes(path))
+    throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
   const result=await r.json();
   if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
   return result;
@@ -247,7 +249,7 @@ function cards(){
   $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
   reviewGroups(items).forEach(({item:row,notes},n)=>{
     const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
-    el(b,"em","Page "+row.page+" · "+row.status);
+    el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
     if(["checkpoint disagreement","crop disagreement"].includes(row.reason)){
@@ -261,11 +263,12 @@ function cards(){
     }
     if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.strength+" "+row.product.identity.form);
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
-    if(!row.product&&row.candidate)el(b,"span","Exact formulation unresolved");
+    if(!row.product&&(row.candidate||row.options?.length))el(b,"span","Exact formulation unresolved");
+    if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
     const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
-    if(row.correction)el(b,"span","User correction only");
-    else{
+    if(row.correction&&!row.selection)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
+    if(!row.correction||row.selection){
       if(composition(row)&&composition(row)!==row.candidate)el(b,"span",composition(row));
       if(row.product){
         const info=row.product.clinical;
@@ -304,20 +307,44 @@ function details(row,n){
   }
   button(evidence,"Recrop and retry",()=>{d.close();editing=row;$("nameOnly").checked=!!row.name_only;select({...row.box});canvas.focus()});
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
-  if(row.options?.length&&!row.correction){
+  const feedback=el(f,"p");feedback.setAttribute("role","status");
+  async function lookup(path,body){
+    const request=Symbol();row.lookup=request;
+    feedback.textContent="Checking local catalog…";
+    try{
+      const result=await api(path,body);
+      if(row.lookup===request&&items.includes(row)&&d.open&&active===row){
+        feedback.textContent="";
+        return result;
+      }
+    }catch(error){
+      if(row.lookup===request)feedback.textContent=error.message;
+    }
+  }
+  if(row.options?.length){
     el(f,"h3","Explicit product choice · unverified");
     for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{
-      const request=Symbol();row.lookup=request;
-      const {product}=await api("/api/product",{text:row.raw_text,id:id.id});
-      if(row.lookup!==request||!items.includes(row)||row.correction||!d.open||active!==row)return;
-      row.selection=id.id;row.product=product;cards();d.close();
+      const result=await lookup("/api/product",{text:row.correction||row.raw_text,id:id.id});
+      if(!result)return;
+      row.selection=id.id;row.product=result.product;row.selectionCatalog=result.catalog;
+      cards();d.close();
     });
   }
   const fix=field(f,"Correct transcription","text",row.correction||"");
   fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
-  button(f,"Confirm my correction",()=>{if(fix.value.trim()){row.selection=null;row.correction=fix.value.trim().slice(0,100);cards();d.close()}});
-  if(!row.correction){
+  fix.maxLength=100;
+  fix.oninput=()=>{row.lookup=null;feedback.textContent=""};
+  button(f,"Confirm my correction",async()=>{
+    const text=fix.value.trim();
+    if(!text){feedback.textContent="Enter the spelling you checked.";return}
+    const result=await lookup("/api/correction",{text});
+    if(!result)return;
+    Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
+      information:null,options:result.options});
+    cards();details(row,n);
+  });
+  if(!row.correction||row.selection){
     const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
     el(f,"h3",row.selection?"Your product choice · unverified":"General information · selected facts only");
     const missing=[];
@@ -336,9 +363,9 @@ function details(row,n){
     for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
       if(URL.canParse(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
     }
-  }else el(f,"p","User correction only. No verified product information attached.");
-  d.onclose=()=>{if(items.includes(row))$("cards").children[n]?.focus()};
-  $("back").onclick=()=>d.close();d.showModal();d.scrollTop=0;
+  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
+  d.onclose=()=>{row.lookup=null;if(items.includes(row))$("cards").children[n]?.focus()};
+  $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
 }
 $("save").onclick=async()=>{
   const reviewed=reviewGroups(items).map(({item,notes})=>({...item,

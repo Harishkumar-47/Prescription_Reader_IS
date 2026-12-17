@@ -157,3 +157,33 @@ test('mocked instruction line stays visible and can be separated',async({page})=
   await page.getByRole('button',{name:'Review as separate medicine'}).click();
   await expect(page.locator('.card')).toHaveCount(2);
 });
+
+test('mock OCR, real local correction and explicit product choice',async({page})=>{
+  test.skip(real,'Controlled OCR only');
+  await page.route('**/api/read',r=>r.fulfill({json:{
+    raw_text:'Dalo Bio',fields:{},status:'catalog match unavailable'
+  }}));
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#analyze').click();
+  await expect(page.locator('#message')).toContainText('Review each');
+  const card=page.locator('.card').first();
+  await card.click();
+  const correct=async text=>{
+    await page.locator('input[list=options]').fill(text);
+    await page.getByRole('button',{name:'Confirm my correction'}).click();
+  };
+  await correct('Dolo 650 tablet');
+  const option=page.getByRole('button',{name:/Dolo 650 mg tablet/});
+  await expect(option).toBeVisible();
+  await expect(card).not.toContainText('manufacturer lists');
+  await option.click();
+  await expect(card).toContainText('Your choice');
+  await expect(card).toContainText('Dalo Bio');
+  await expect(card).toContainText('manufacturer lists');
+  await card.click();
+  await correct('Unknown 650');
+  await expect(page.locator('#detail')).toContainText('No compatible product');
+  await expect(card).not.toContainText('manufacturer lists');
+  await expect(card).not.toContainText('Your choice');
+});

@@ -175,11 +175,15 @@ def canonical(value):
 
 def parse(raw):
     text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*", "", " ".join(raw.split()))
+    # A bare three-digit suffix before "tablet" is ambiguous. Retain the
+    # number as evidence, never as a tablet count or an assumed mg value.
     remaining=list(text)
     fields={}
     for key,pattern in PATTERNS.items():
         for match in re.finditer(pattern,text,re.I):
             start,end=match.span()
+            if key=="dose" and re.fullmatch(r"\d{3,}\s*(?:tablets?|tabs?|capsules?|caps?)",match.group(),re.I):
+                continue
             # Strength owns its denominator. No two fields can claim the same span.
             if "".join(remaining[start:end])!=match.group():
                 continue
@@ -199,6 +203,11 @@ def resolve(store, matcher, raw):
         return result
     choices=[]
     family=None
+    suffix=re.fullmatch(r"(.+?)[ -](\d{3,})",name)
+    if suffix and "strength" not in fields:
+        name,number=suffix.groups()
+        fields["unconfirmed_number"]=[number]
+        result["field_review"]=list(fields)
     for row in products(store).values():
         identity=row["identity"]
         if name.casefold()==identity.get("family","").casefold():
@@ -215,6 +224,10 @@ def resolve(store, matcher, raw):
         options=[]
         for row in choices:
             ident=row["identity"]
+            if "unconfirmed_number" in fields:
+                observed=fields["unconfirmed_number"][0]
+                if not re.fullmatch(re.escape(observed)+r"\s*(mg|mcg|g)",ident.get("strength",""),re.I):
+                    continue
             if any(k in fields and canonical(fields[k][0])!=canonical(ident.get(k,""))
                    for k in ("strength","form","release","route")):
                 continue
@@ -227,6 +240,8 @@ def resolve(store, matcher, raw):
                     v.lower().endswith("ml") and ident["form"]=="tablet" for v in fields.get("dose",[])):
                 result.update(product=options[0],status="candidate identified",reason="compatible observed fields")
         return result
+    if "unconfirmed_number" in fields:
+        return dict(result,status="catalog match unavailable",reason="unresolved numeric suffix")
     match=matcher.match(name)
     if match["reason"]!="exact_reference_match":
         # Keep unresolved text verbatim. Similarity alone cannot identify a medicine.

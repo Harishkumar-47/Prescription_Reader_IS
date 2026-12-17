@@ -339,3 +339,23 @@ def test_explicit_choice_requires_compatible_active_reference(app):
         db.execute("UPDATE source SET enabled=0 WHERE id='micro-list'")
     with pytest.raises(ValueError):
         choice("Dolo")
+
+
+@pytest.mark.parametrize("text",["Dolo 650","Tab. Dolo-650","Dolo 650 tablet","Dolo 650 1-0-1"])
+def test_bare_number_only_filters_options(app,text):
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert row["fields"]["unconfirmed_number"]==["650"]
+    assert "strength" not in row["fields"] and "dose" not in row["fields"]
+    assert row["product"] is None and [x["id"] for x in row["options"]]==["in-dolo-650"]
+
+
+def test_correction_requires_compatible_explicit_choice(app):
+    call=lambda text: app.workspace.dispatch("/api/correction",dict(text=text),"")
+    result=call("Crocin 650 mg tablet")
+    assert [r["id"] for r in result["options"]]==["in-crocin-650"]
+    assert "product" not in result and "clinical" not in result
+    for text in ("Crocin 999 tablet","Unknown 650","Dolo 650 capsule","Dolo 650 mg ER","Dalo Bio"):
+        assert not call(text)["options"]
+    assert catalog.parse("Crocin 650 mg tablet 1 tablet")[1]["dose"]==["1 tablet"]
+    with pytest.raises(ValueError):
+        call("  ")

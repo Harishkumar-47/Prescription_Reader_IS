@@ -38,16 +38,22 @@ class Workspace:
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
-        if path=="/api/product":
+        if path in ("/api/product","/api/correction"):
             # Revalidate the requested variant against the current enabled catalog.
             raw=payload.get("text")
-            if not isinstance(raw,str) or len(raw)>512:
+            if not isinstance(raw,str) or not raw.strip() or len(raw)>512:
                 raise ValueError("Invalid transcription.")
             row=catalog.resolve(self.app.store,self.app.matcher,raw)
+            if path=="/api/correction":
+                # User text can narrow choices, never select a product automatically.
+                return {"options":row["options"],"catalog":catalog.snapshot(self.app.store)}
             pid=payload.get("id")
             if not any(option["id"]==pid for option in row["options"]):
                 raise ValueError("Product unavailable or incompatible with this reading.")
-            return {"product":catalog.products(self.app.store)[pid]}
+            product=catalog.products(self.app.store).get(pid)
+            if not product:
+                raise ValueError("Product no longer available.")
+            return {"product":product,"catalog":catalog.snapshot(self.app.store)}
         if path.startswith("/api/account/"):
             if not self.signins.acquire(False):
                 raise RuntimeError("Account busy. Retry shortly.")
