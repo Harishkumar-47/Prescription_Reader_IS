@@ -25,12 +25,12 @@ Use the isolated GPU setup in README with requirements-training.txt. The followi
 python scripts/prepare_expanded_training.py
 python scripts/probe_ocr_training.py --manifest data/expanded/run_v2/splits.json
 python scripts/train_expanded_ocr.py --manifest data/expanded/run_v2/splits.json --seed 42 --output /private/persistent/rx
-python scripts/export_ocr_checkpoint.py /private/persistent/rx --evaluated
+python scripts/export_ocr_checkpoint.py /private/persistent/rx
 (cd /private/persistent/rx && sha256sum best_model/* last_state.pt *.json > SHA256SUMS)
 python scripts/check_export.py /private/persistent/rx/best_model data/private/smoke.json
 ```
 
-Replace the manifest with the audited Indian split only after review. For a baseline use --start-from with the authorized local Base checkpoint. Re-run the identical training command with --resume after interruption. The trainer selects on validation CER. Freeze matcher settings separately on a calibration cohort before final tests. The test step runs at the end of the existing training command, so use a development test partition there and keep the final locked pages outside the trainer. smoke.json is an array of image and text pairs. It must contain only nonempty reference strings. The reload command measures cold load and repeats the first sample as the first warm call. It does not publish OCR text. Checkpoint fingerprints are generated after export. For active runs use storage snapshots to protect the whole directory.
+Replace the manifest with the audited Indian split only after review. For a baseline use --start-from with the authorized local Base checkpoint. Re-run the identical training command with --resume after interruption. The trainer selects on validation CER. Freeze matcher settings separately on a calibration cohort before final tests. The trainer exports a validation preview by default. Add `--development-test` only to score the development test partition after checkpoint selection. Keep locked final pages outside the trainer. smoke.json is an array of image and text pairs. It must contain only nonempty reference strings. The reload command measures cold load and repeats the first sample as the first warm call. It does not publish OCR text. Checkpoint fingerprints are generated after export. For active runs use storage snapshots to protect the whole directory.
 
 ## Page and field study
 
@@ -73,7 +73,8 @@ training. Keep the locked final partition in the separate page runner.
 ```bash
 .venv/bin/python scripts/train_expanded_ocr.py --manifest data/private/splits.json --output outputs/expanded_ocr_v3 --epochs 10
 .venv/bin/python scripts/train_expanded_ocr.py --manifest data/private/splits.json --output outputs/expanded_ocr_v3 --epochs 10 --resume
-.venv/bin/python scripts/check_export.py --help
+.venv/bin/python scripts/prepare_model.py --archive /private/persistent/rx/expanded_ocr_validation_preview.zip --destination models/verified-candidate
+.venv/bin/python scripts/check_export.py models/verified-candidate data/private/smoke.json
 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python scripts/run_pages.py data/private/authorized_unseen models/epoch3 outputs/random-47.json --count 5 --seed 47
 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python scripts/run_pages.py data/private/authorized_unseen models/epoch3 outputs/random-beams-47.json --count 5 --seed 47 --alternatives
 ```

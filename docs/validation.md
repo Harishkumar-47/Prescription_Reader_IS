@@ -189,3 +189,46 @@ including the PDF case. No representative confidence calibration was run.
 The 200 item group minimum and precision, coverage and recall gates are
 unmet. No trained region detector, new fine-tuned weights or approved
 national catalog import was delivered in this update.
+
+### Full-page development run and final checks
+
+The seeded runner completed one public demo with seed 47. The fresh
+before-run received SIGTERM before persisting a report. The archived
+comparator and updated result refer to identical image bytes
+(b08e759bdb7c598033f2914f1dbdd0b8f1bf3ec2a9aa2c4c6031ba91d0fee217)
+and the same epoch3 weights. On the three **primary name crops**, both
+runs had raw exact 1/3, CER 5.26% and WER 50%. The exact name was
+Telmisartan. Amlodipine and Ferrous Ascorbate both needed spelling review.
+Three of three names were present as generic output or suggestions.
+This descriptive review count excludes complete product and combination
+accuracy. No product was accepted by the research policy.
+
+The updated run captured 5 mg, tentative once-daily text, a malformed
+Telmisartan strength and a separate Folic Acid continuation with an
+unreliable number. Context retained under the proposal is still
+review-required. This page failed complete-medication and instruction
+correctness. The archived run did not export context OCR. It cannot be
+used for an instruction extraction improvement estimate.
+
+Archived elapsed time was 225.9 s with peak RSS 1,784,248 KiB. Updated
+elapsed time was 875.2 s with peak RSS 1,755,368 KiB. The elapsed values
+include cold load, context work and different concurrent CPU load.
+One inspected page cannot characterize production p50, p95 or a speed
+regression in isolation. The smaller checkpoint probe took 298.6 s
+including cold load, then 11.9, 11.6 and 15.3 s on the next crops.
+Private outputs are not committed. The local public demo comparison
+exports are outputs/integrated-demo-archived.json and
+outputs/integrated-demo-updated.json.
+
+The resource-bounded suite passed 255 tests with the standalone real
+encoder-backprop test deselected. The editor display tests used
+controlled responses and no live Python socket. The GitHub read connector confirmed the remote commit. Shell push could not
+resolve github.com. The connector returned HTTP 403 for creating the
+repository tree, so the local develop commits are available in a verified
+Git bundle.
+
+The 255-test run deselected the real encoder loss test. Running the loss
+alignment file separately passed all three tests, including that case.
+Taken together, these runs cover 256 distinct Python tests. Local versions
+were Python 3.13.18, PyTorch 2.15.0+cpu, Transformers 5.24.1,
+Pillow 12.3.0, NumPy 2.5.5, RapidFuzz 3.14.7 and pytest 9.2.0.
