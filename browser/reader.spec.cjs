@@ -47,7 +47,7 @@ test('real local OCR through application',async({page})=>{
       expect(result).toMatchObject({raw_text,candidate,fields,status});
       expect(result.product?.id??null).toBe(product_id);
       expect(result.versions.models.primary).toMatchObject({sha256:manifest.sha256,state:'loaded'});
-      await expect(page.locator('.card').nth(i)).toContainText(status);
+      await expect(page.locator(`[data-region="${i}"]`)).toContainText(status);
     }
   }
 });
@@ -126,6 +126,8 @@ test('controlled reader failure retains a good crop and supports retry',async({p
   await expect(page.locator('#message')).toContainText('Partial result');
   await expect(page.locator('.card')).toHaveCount(2);
   await expect(page.locator('.card').first()).toContainText('Example');
+  await expect(page.locator('#unmatched')).toBeHidden();
+  await page.locator('#toggleRegions').click();
   await expect(page.locator('.card').last()).toContainText('unreadable');
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
@@ -152,6 +154,8 @@ test('mocked instruction line stays visible and can be separated',async({page})=
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
   await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('#unmatched')).toBeHidden();
+  await page.locator('#toggleRegions').click();
   await expect(page.locator('.card .snippet')).toHaveCount(2);
   await page.locator('.card').click();
   await page.getByRole('button',{name:'Review as separate medicine'}).click();
@@ -167,6 +171,8 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
+  await expect(page.locator('#unmatched')).toBeHidden();
+  await page.locator('#toggleRegions').click();
   const card=page.locator('.card').first();
   await card.click();
   const correct=async text=>{

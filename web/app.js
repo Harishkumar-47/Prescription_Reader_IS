@@ -66,7 +66,7 @@ async function work(fn){
 function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
 async function load(files){
   return work(async signal=>{
-    revision++;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
     $("files").value=$("camera").value="";
@@ -148,7 +148,7 @@ function draw(){
     ctx.lineWidth=Math.max(2,c.width/300);ctx.strokeStyle=color;ctx.strokeRect(...coords.map(k=>box[k]));
   }
   for(const {item,notes} of reviewGroups(items))if(item.page===index+1){
-    outline(item.box,item===active?"#bc4f08":"#098479");
+    outline(item.box,item===active?"#bc4f08":medicineEvidence(item)?"#098479":"#806742");
     if(item.box.word)outline(item.box.word,"#165dcc");
     for(const note of notes)outline(note.box,"#936416");
   }
@@ -205,6 +205,7 @@ $("read").onclick=()=>work(async signal=>{
   items=items.filter(r=>r!==editing&&(r.page!==item.page||!overlaps(r.box,item.box)));
   excluded=excluded.filter(r=>r.page!==item.page||!overlaps(r.box,item.box));
   items.push(item);
+  if(!medicineEvidence(item))$("unmatched").hidden=false;
   active=item;show(index);cards();msg("Check the new reading.");
 });
 $("analyze").onclick=()=>work(async signal=>{
@@ -254,16 +255,51 @@ function priceLabels(prices){
     return category+" · ₹"+lo+(hi>lo?"–₹"+hi:"")+" / "+quantity+" "+unit;
   });
 }
+function saveable({item}){
+  return medicineEvidence(item) || !!item.correction;
+}
+function medicineEvidence(row){
+  return row.kind!=="schedule" && !!(row.selection || row.product || row.information ||
+    row.options?.length || (!row.correction && row.candidate));
+}
+const cardButtons=new Map();
+$("toggleRegions").onclick=()=>{
+  $("unmatched").hidden=!$("unmatched").hidden;
+  $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
+};
 function cards(){
   $("undo").hidden=!excluded.length;
-  $("cards").replaceChildren();$("empty").hidden=!!items.length;$("saveArea").hidden=!items.length||!session?.user;
-  reviewGroups(items).forEach(({item:row,notes},n)=>{
-    const b=button($("cards"),"",()=>{if(!job)details(row,n)});b.className="card"+(active===row?" chosen":"");
+  cardButtons.clear();
+  $("cards").replaceChildren();$("unmatched").replaceChildren();
+  const groups=reviewGroups(items);
+  const pending=groups.filter(({item})=>!medicineEvidence(item)).length;
+  $("unmatchedArea").hidden=!pending;
+  $("toggleRegions").textContent="Check other regions ("+pending+")";
+  $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
+  $("empty").hidden=groups.length>pending;
+  $("empty").textContent=pending?"No medicine candidate yet. Check the crops below or select a name manually.":"Readings will appear here after analysis.";
+  $("saveArea").hidden=!groups.some(saveable)||!session?.user;
+  groups.forEach(({item:row,notes},n)=>{
+    const matched=medicineEvidence(row);
+    const b=button($(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n)});
+    cardButtons.set(row,b);
+    b.className="card"+(active===row?" chosen":"");
+    b.setAttribute("data-region",String(n));
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
     if(row.box?.word)el(b,"span","Word only · check the rest of this line");
     if(timing(row))el(b,"span",timing(row));
+    if(!matched){
+      if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+      else if(row.error)el(b,"span",row.error);
+      else if(row.kind!=="schedule")el(b,"span","Check handwriting or adjust crop");
+      for(const note of notes){
+        el(b,"span",timing(note)||"Possible instructions · check the handwriting");
+        preview(b,note);
+      }
+      return;
+    }
     if(["checkpoint disagreement","crop disagreement"].includes(row.reason)){
       el(b,"span","Readings disagree · check the name");
       el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
@@ -317,7 +353,7 @@ function details(row,n){
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
-  for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k+" · "+v.join(", ")+" (check)");
+  for(const [k,v] of Object.entries(row.fields))el(evidence,"div",k.replaceAll("_"," ")+" · "+v.join(", ")+" (check)");
   for(const note of reviewGroups(items).find(g=>g.item===row)?.notes||[]){
     el(evidence,"strong","Possible instructions · grouping uncertain");
     preview(evidence,note);
@@ -397,11 +433,11 @@ function details(row,n){
       if(URL.canParse(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
     }
   }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
-  d.onclose=()=>{row.lookup=null;if(items.includes(row))$("cards").children[n]?.focus()};
+  d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
   $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
 }
 $("save").onclick=async()=>{
-  const reviewed=reviewGroups(items).map(({item,notes})=>({...item,
+  const reviewed=reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,
     possibleInstructions:notes.map(({box,raw_text,secondary,correction,fields,correctedFrequency})=>({box,raw_text,secondary,correction,frequency:correctedFrequency??fields.frequency}))}));
   try{await account("save",{items:reviewed,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
 };

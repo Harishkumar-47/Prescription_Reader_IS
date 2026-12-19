@@ -502,3 +502,36 @@ def test_checked_list_text_never_autocorrects_to_regression_names(app,text,ids):
     result=app.workspace.dispatch("/api/correction",{"text":text},"")
     assert [x["id"] for x in result["options"]]==ids
     assert not result["suggestion"]
+
+
+def test_smooth_regions_never_reach_decoder(app):
+    app.recognizer.predict=lambda _: pytest.fail("decoder called on background")
+    gradient=Image.linear_gradient("L").resize((350,90))
+    for im in (gradient,Image.new("L",(250,60),176)):
+        result=app.workspace.read(pages.encoded(im.convert("RGB")),None,im)
+        assert result["status"]=="unreadable" and result["candidate"] is None
+        assert result["word_count"]==0 and "Refocus" in result["error"]
+    ImageDraw.Draw(gradient).text((18,35),"Example",fill=30,font_size=24)
+    assert not pages.lacks_strokes(gradient)
+
+
+@pytest.mark.parametrize("text,name", [
+    ("Tab. Dolo 650 mg 1-0-0 x 7 days after food","Dolo"),
+    ("Syp Tusq 1 tsp","Tusq"),
+    ("Dolo 650 mg tablet after meals","Dolo"),
+    ("Tab. Crocin 650 mg BD × 3 days","Crocin"),
+])
+def test_instruction_words_stay_out_of_name(text,name):
+    assert catalog.parse(text)[0]==name
+
+
+def test_schedule_and_meal_evidence_preserved(app):
+    text="Tab. Dolo 650 mg 1-0-0 x 7 days after food"
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert row["candidate"]=="Dolo" and row["raw_text"]==text
+    assert row["fields"]["frequency"]==["1-0-0"]
+    assert row["fields"]["duration"]==["7 days"]
+    assert row["fields"]["meal_instruction"]==["after food"]
+    assert catalog.parse("Syp Tusq 1 tsp")[1]["dose"]==["1 tsp"]
+    assert catalog.parse("Brand X 3 days")[0]=="Brand X"
+    assert not catalog.resolve(app.store,app.matcher,text.replace("650","655"))["product"]

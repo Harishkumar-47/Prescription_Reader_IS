@@ -257,6 +257,16 @@ def schedule_marks(im):
     return "-".join(marks)
 
 
+def lacks_strokes(im):
+    """Abstain on smooth backgrounds before a language decoder can guess a word."""
+    from PIL import ImageChops, ImageFilter
+    gray = im.convert("L")
+    gray.thumbnail((1024, 384))
+    residual = ImageChops.difference(gray, gray.filter(ImageFilter.GaussianBlur(1.5)))
+    # Require several local intensity changes so isolated hot pixels don't count.
+    return sum(residual.histogram()[6:]) < 8
+
+
 def word_crops(im):
     """Associate consecutive word crops within one selected line only."""
     ink=ink_mask(im)

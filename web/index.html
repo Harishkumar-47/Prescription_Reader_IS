@@ -29,9 +29,14 @@
 </section>
 <section class="panel"><small>REVIEW</small><h2>Medicine candidates</h2>
 <p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
-<div id="cards"></div><button id="undo" hidden>Undo last exclusion</button>
+<div id="cards"></div>
+<section id="unmatchedArea" hidden>
+<button id="toggleRegions" aria-controls="unmatched" aria-expanded="false">Check other regions</button>
+<p>These crops may contain missed medicines, instructions or unrelated text. Open a crop to inspect or correct it.</p>
+<div id="unmatched" hidden></div>
+</section><button id="undo" hidden>Undo last exclusion</button>
 <div id="saveArea" hidden><label>Doctor (optional)<select id="doctor"><option value="">No doctor selected</option></select></label>
-<p>Saving includes text and reviewed changes, never page images. Corrections are not training consent.</p><button id="save">Save to my history</button></div>
+<p>Saving includes candidates, corrections and associated notes. Unmatched crops without corrections and page images are omitted. Corrections are not training consent.</p><button id="save">Save to my history</button></div>
 </section></div></section>
 <section id="other" class="panel" hidden></section>
 </main>

@@ -11,3 +11,10 @@ dialog{width:min(555px,96vw);max-height:90dvh;color:inherit}dialog::backdrop{bac
 .snippet{display:block;max-height:105px;width:100%;object-fit:contain;object-position:left center;cursor:default;background:#fff;border-radius:6px}
 #readiness{font-size:.85rem;color:#405869}
 #facts button{margin:4px}
+
+#unmatchedArea{margin:1rem 0;border-top:1px solid var(--line);padding-top:1rem}
+#unmatchedArea p{font-size:.9rem;color:#405869;margin:.6rem 0}
+#toggleRegions{width:100%;text-align:left}
+#toggleRegions::after{content:"+";float:right}
+#toggleRegions[aria-expanded=true]::after{content:"−"}
+#unmatched .card{background:#fafbfc;padding:12px;gap:4px}

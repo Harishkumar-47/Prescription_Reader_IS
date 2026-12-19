@@ -18,7 +18,9 @@ const ctx=vm.createContext({document,window:{addEventListener(){}},location:{pat
  fetch:async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[]})})});
 vm.runInContext(fs.readFileSync("web/app.js","utf8"),ctx);
 vm.runInContext('items=[{page:1,status:"unreadable",fields:{},raw_text:"<script>"}];cards();details(items[0],0)',ctx);
-assert.equal(nodes.cards.children[0].children[1].textContent,"Review region 1");
+assert.equal(nodes.unmatched.children[0].children[1].textContent,"Review region 1");
+assert.equal(nodes.cards.children.length,0);
+assert.ok(!nodes.unmatched.children[0].children.some(c=>c.textContent.includes("<script>")));
 assert.equal(nodes.detail.open,true);
 assert.equal(nodes.facts.children[0].children[1].textContent,"<script>");
 vm.runInContext('items[0].candidate="Test";items[0].information={uses:"Stored description"};cards()',ctx);
@@ -34,12 +36,12 @@ const rows=[line(98,110,247,40,"tablet"),line(175,144,198,44),
   line(91,344,222,26,"capsule"),line(202,373,112,24)];
 ctx.rows=rows;
 vm.runInContext("items=rows;cards()",ctx);
-assert.equal(nodes.cards.children.length,3);
-for(const card of nodes.cards.children)
+assert.equal(nodes.unmatched.children.length,3);
+for(const card of nodes.unmatched.children)
   assert.ok(card.children.some(c=>c.textContent.startsWith("Possible instructions")));
 vm.runInContext("details(items[0],0)",ctx);
 await nodes.facts.children[0].children.find(c=>c.textContent==="Review as separate medicine").onclick();
-assert.equal(nodes.cards.children.length,4);
+assert.equal(nodes.unmatched.children.length,4);
 const separate=vm.runInContext("reviewGroups",ctx);
 for(const change of [{fields:{form:["tablet"]}},{fields:{strength:["10 mg"]}},
   {candidate:"Example"},{source:"manual"},{page:2},{box:{x:500,y:269,w:104,h:28}}]){
@@ -50,9 +52,9 @@ console.log("Instruction grouping and manual separation passed");
 ctx.conflict={...rows[0],form_hint:true,fields:{},raw_text:"First",secondary:"Second",
   status:"unreadable",reason:"checkpoint disagreement"};
 vm.runInContext('items=[conflict,{...rows[1],separate:false}];cards()',ctx);
-assert.equal(nodes.cards.children.length,1);
-const labels=nodes.cards.children[0].children.map(child=>child.textContent);
-assert.ok(labels.includes("First OCR · First")&&labels.includes("Second OCR · Second"));
+assert.equal(nodes.unmatched.children.length,1);
+const labels=nodes.unmatched.children[0].children.map(child=>child.textContent);
+assert.ok(!labels.some(s=>s.includes("First OCR")||s.includes("Second OCR")));
 const labelsFor=vm.runInContext("priceLabels",ctx);
 const pack={product:"p",amount:12,quantity:10,unit:"tablets",currency:"INR",category:"MRP",availability:"available"};
 assert.deepEqual([...labelsFor([pack,{...pack,amount:15},{...pack,amount:2,quantity:1},
@@ -71,13 +73,13 @@ assert.equal(nodes.catalogNotice.hidden,true);
 const marks={...rows[3],kind:"schedule",raw_text:"1-0-0",fields:{frequency:["1-0-0"]}};
 ctx.marks=marks;
 vm.runInContext("items=[rows[2],marks];cards()",ctx);
-assert.equal(nodes.cards.children.length,1);
-assert.ok(nodes.cards.children[0].children.some(c=>c.textContent.includes("morning 1 · afternoon 0 · night 0")));
+assert.equal(nodes.unmatched.children.length,1);
+assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("morning 1 · afternoon 0 · night 0")));
 vm.runInContext("items=[marks];cards()",ctx);
-assert.match(nodes.cards.children[0].children[1].textContent,/Timing marks/);
+assert.match(nodes.unmatched.children[0].children[1].textContent,/Timing marks/);
 assert.equal(separate([rows[2],{...marks,page:2}]).length,2);
 vm.runInContext('items=[{page:1,status:"needs review",raw_text:"Tab. Crocinn 650 mg",fields:{},suggestion:"Crocin",proposed_text:"Tab. Crocin 650 mg"}];cards();details(items[0],0)',ctx);
-assert.ok(nodes.cards.children[0].children.some(c=>c.textContent.includes("Similar spelling · Crocin")));
+assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("Similar spelling · Crocin")));
 await nodes.facts.children.find(c=>c.textContent==="Copy spelling · Crocin").onclick();
 assert.equal(nodes.facts.children.find(c=>c.textContent==="Correct transcription").children[0].value,"Tab. Crocin 650 mg");
 assert.equal(vm.runInContext("items[0].raw_text",ctx),"Tab. Crocinn 650 mg");
@@ -99,3 +101,19 @@ assert.equal(sent.name_only,true);
 assert.deepEqual(drawn,[50,26,70,32]);
 assert.equal(reading.box.w,250);
 console.log("List word crop and surrounding row preserved");
+
+vm.runInContext(`
+  $("unmatched").hidden=true;
+  items=["Patient name","Example","Follow up"].map((raw_text,i)=>({
+    raw_text,page:1,fields:{},candidate:i===1?"Example":null,status:"needs review"
+  }));
+  cards();
+`,ctx);
+assert.equal(nodes.cards.children.length,1);
+assert.equal(nodes.unmatched.children.length,2);
+assert.equal(nodes.unmatched.hidden,true);
+nodes.toggleRegions.onclick();
+assert.equal(nodes.unmatched.hidden,false);
+assert.equal(vm.runInContext('reviewGroups(items).filter(saveable).length',ctx),1);
+assert.equal(vm.runInContext('items[0].correction="Checked";reviewGroups(items).filter(saveable).length',ctx),2);
+console.log("Unmatched text stays separate and recoverable");

@@ -284,3 +284,26 @@ A similar spelling is review-only. Select the card and use **Copy spelling** to 
 ### Lists with aligned dash markers
 
 For a single-column list with at least three aligned dashes and short prefixes, the fallback detector proposes one word per entry. Blue outlines show which word was read. Check that the highlight covers the intended name. The surrounding row stays visible for review. The focused pass skips the other text, including numbers and directions. Select **Scan all lines** and analyze again to include other areas, or use **Add region** for an individual missed entry. A name on its own never establishes a product strength.
+
+
+### Reviewing medicine words
+
+The main list shows catalog candidates. **Check other regions** opens uncertain crops,
+possible missed names, unrelated text and unassigned timing marks. The raw readings
+are available in the detail drawer. Review those regions even if one candidate was found.
+Manual retries expand the review area if there is no candidate. Saving includes
+candidates, their associated notes and explicit corrections. Uncorrected unmatched
+regions are omitted. Very smooth or blank crops prompt a retake before recognition.
+Faint handwriting may need a sharper capture.
+
+For a local development comparison using the eight numbered practice crops and
+their answers.txt, run the following from the launch directory.
+
+```bash
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python scripts/compare_decoding.py models/epoch3 test_images
+```
+
+This compares greedy and three-beam decoding on the same encoder features.
+It prints raw OCR, direct catalog candidates and separate practice group scores.
+The six rendered controls probe unrelated text. This bypasses page segmentation
+and the second crop check. It is unsuitable for estimating deployment accuracy.

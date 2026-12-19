@@ -88,6 +88,12 @@ class Workspace:
             self.processing.release()
 
     def read(self,value,pdf,im=None, *, name_only=False):
+        if im is not None and pages.lacks_strokes(im):
+            row=catalog.resolve(self.app.store,self.app.matcher,"")
+            row.update(reason="insufficient image detail",word_count=0,name_only=name_only,
+                       error="No clear strokes. Refocus or select a tighter crop.",
+                       versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()))
+            return row
         marks=pages.schedule_marks(im) if im is not None and not name_only else None
         if marks:
             row=catalog.resolve(self.app.store,self.app.matcher,marks)

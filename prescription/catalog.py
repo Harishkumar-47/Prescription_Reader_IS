@@ -153,9 +153,10 @@ def products(store):
 
 PATTERNS = {
     "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?(?!\w)",
-    "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?)\b",
+    "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?|tsp|teaspoons?)\b",
     "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
+    "meal_instruction":r"\b(?:before|after|with) (?:food|meals?|breakfast|lunch|dinner)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
     "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection)\b",
     "release":r"\b(?:SR|ER|CR|XR|MR|fast release)\b",
@@ -200,6 +201,13 @@ def parse(raw):
             start,end=match.span()
             if key=="dose" and re.fullmatch(r"\d{3,}\s*(?:tablets?|tabs?|capsules?|caps?)",match.group(),re.I):
                 continue
+            # Only consume a duration separator after an explicit schedule.
+            # An X attached to a brand may denote a different formulation.
+            if key=="duration":
+                separator=re.search(r"(?<!\S)[x×]\s*$",text[:start],re.I)
+                if separator and any(text[:separator.start()].rstrip().endswith(freq)
+                                     for freq in fields.get("frequency",[])):
+                    remaining[separator.start():start]=" "*(start-separator.start())
             # Strength owns its denominator. No two fields can claim the same span.
             if "".join(remaining[start:end])!=match.group():
                 continue
