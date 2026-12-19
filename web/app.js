@@ -328,9 +328,19 @@ function cards(){
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
     if(!matched){
+      if(row.kind!=="schedule"&&!row.correction&&!row.error){
+        if(row.source==="manual"||row.box?.word){
+          el(b,"span",row.raw_text?.trim()?"Unverified OCR · "+row.raw_text:"No readable text");
+          if(row.secondary&&row.secondary!==row.raw_text)el(b,"span","Second reading · "+row.secondary);
+        }else if(row.raw_text?.trim()){
+          el(b,"span","Open to inspect the unverified text");
+        }
+      }
       if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
       else if(row.error)el(b,"span",row.error);
-      else if(row.kind!=="schedule")el(b,"span","Check handwriting or adjust crop");
+      else if(row.kind!=="schedule"&&!row.correction)el(b,"span",row.status==="catalog match unavailable"
+        ?"No matching entry. Recrop just the name without numbering, form or timing."
+        :"Check the original or adjust the crop.");
       for(const note of notes){
         el(b,"span",timing(note)||"Possible instructions · check the handwriting");
         preview(b,note);

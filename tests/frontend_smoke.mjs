@@ -140,3 +140,16 @@ ctx.fetch=async(url,options)=>{
 await vm.runInContext('pages=[{c:{width:300,height:100}}];items=[{box:{context:[{x:15,y:40,w:110,h:35}]},page:1}];readContext(items[0],AbortSignal.timeout(2000))',ctx);
 assert.deepEqual(drawn,[15,40,110,35]);
 assert.match(vm.runInContext('timing(items[0].context_readings[0])',ctx),/morning 1/);
+
+vm.runInContext(`
+  pages=[];
+  items=[{source:"manual",page:1,fields:{},raw_text:"Sample text",secondary:"Other reading",status:"catalog match unavailable"},
+         {source:"line proposals",page:1,fields:{},raw_text:"Clinic header",status:"catalog match unavailable"}];
+  cards();
+`,ctx);
+assert.equal(nodes.cards.children.length,0);
+const reviewLabels=nodes.unmatched.children.map(b=>b.children.map(x=>x.textContent).join(" "));
+assert.match(reviewLabels[0],/Unverified OCR · Sample text/);
+assert.match(reviewLabels[0],/Second reading · Other reading/);
+assert.doesNotMatch(reviewLabels[1],/Clinic header/);
+assert.match(reviewLabels[1],/Open to inspect/);
