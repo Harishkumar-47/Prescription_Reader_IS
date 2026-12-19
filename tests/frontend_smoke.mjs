@@ -153,3 +153,15 @@ assert.match(reviewLabels[0],/Unverified OCR · Sample text/);
 assert.match(reviewLabels[0],/Second reading · Other reading/);
 assert.doesNotMatch(reviewLabels[1],/Clinic header/);
 assert.match(reviewLabels[1],/Open to inspect/);
+
+vm.runInContext(`
+  pages=[];
+  items=[{page:1,fields:{},status:"needs review",raw_text:"dolss50",related_reference:{
+    name:"Dolo",example:{identity:{strength:"650 mg",brand:"Dolo",composition:{Paracetamol:"650 mg"}},
+    clinical:{uses:"Pain and fever"}},information:{serious_effects:"Allergic reaction",name_source:"https://example.org/info"}
+  }}];cards();details(items[0],0);
+`,ctx);
+assert.match(nodes.title.textContent,/Possible catalog match · Dolo 650 mg/);
+assert.ok(nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
+assert.ok(nodes.facts.children.some(x=>x.href==="https://example.org/info"));
+assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);

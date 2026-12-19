@@ -176,10 +176,10 @@ class Workspace:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
         second=None
-        if verifier and units and (row["candidate"] or row.get("suggestion") or row["fields"].get("form") or name_only):
+        if verifier and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference") or row["fields"].get("form") or name_only):
             second=transcribe(verifier)
             row["check_method"]="second checkpoint"
-        elif im is not None and units and (row["candidate"] or row.get("suggestion")):
+        elif im is not None and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference")):
             # A small white margin changes the resize without erasing strokes.
             # Check apparent matches only. Never promote a failed first read.
             chips=[im] if len(units)==1 else chips
@@ -190,11 +190,17 @@ class Workspace:
         if second is not None:
             row["secondary"]=second
             if norm(second)!=norm(raw):
+                alternate=catalog.resolve(self.app.store,self.app.matcher,second) if row.get("related_reference") else {}
+                related=row.get("related_reference")
+                alternate_name=(alternate.get("related_reference") or {}).get("name") or alternate.get("candidate") or alternate.get("suggestion")
+                keep_related=related if related and alternate_name==related["name"] else None
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
-                row.update(status="unreadable",suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
+                row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[])
+                if keep_related:
+                    row["status"]="needs review"
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
         row.update(versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()),

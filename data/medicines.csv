@@ -78,7 +78,7 @@ Trilock,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Vifas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Zithrin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Paracetamol,Paracetamol,,Relief of pain and fever.,,,https://www.nhs.uk/medicines/paracetamol-for-adults/
-Dolo 650,Paracetamol,,Relief of pain and fever.,,,https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5 | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Dolo 650,Paracetamol,,Relief of pain and fever.,,,https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5 | https://www.nhs.uk/medicines/paracetamol-for-adults/ | https://www.nhs.uk/medicines/paracetamol-for-adults/side-effects-of-paracetamol-for-adults/,"The side-effect information refers to paracetamol, the active ingredient.",,Severe allergic reactions are rare. Swelling or difficulty breathing needs urgent medical attention.
 Crocin,Paracetamol,,Relief of pain and fever.,,,https://www.crocin.com/content/dam/cf-consumer-healthcare/panadol/en_in/adult/productshots/pdfs/Crocin-650-mg-Product-Info.pdf
 Calpol,Paracetamol,,Relief of pain and fever.,,,https://india-pharma.gsk.com/media/3g4mchgd/calpol-tablets-oral-suspension-and-paediatric-drops.pdf
 Amlodipine,Amlodipine,,Used in the management of high blood pressure.,,Tell your clinician about pregnancy or plans for pregnancy.,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80 | https://medlineplus.gov/druginfo/meds/a692044.html,Generic reference · India NHM and US MedlinePlus,Ankle swelling or dizziness.,More frequent or severe chest pain needs urgent medical attention.
@@ -89,3 +89,6 @@ Folic Acid,Folic Acid,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
 Ferrous Sulphate,Ferrous Sulphate,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
 Methylcobalamin,Methylcobalamin,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
 Zinc Sulphate,Zinc Sulphate,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
+Dailyshine,Cholecalciferol,,The listed Dailyshine 60K variant treats vitamin D deficiency.,,,https://www.apollopharmacy.in/otc/dailyshine-60k-tablet-4s,"The reference describes the 60,000 IU variant. Check the handwritten strength.",Constipation can occur.,High blood calcium is a possible adverse effect.
+Thyronorm,Levothyroxine,,Thyroid hormone replacement for hypothyroidism.,,Tell your clinician if you have heart disease.,https://www.practo.com/medicine-info/thyronorm-50-mcg-tablet-46810 | https://medlineplus.gov/druginfo/meds/a682461.html,Brand reference and US ingredient guidance. Check the prescribed strength.,,Chest pain or a rapid or irregular heartbeat warrants prompt medical attention.
+Cabergoline,Cabergoline,,Used to treat high prolactin levels.,,Discuss heart valve disease and past reactions to ergot medicines with your clinician.,https://medlineplus.gov/druginfo/meds/a612020.html,US generic reference.,"Nausea, constipation and dizziness can occur.",

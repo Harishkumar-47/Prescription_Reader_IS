@@ -288,6 +288,59 @@ def comparison(store, matcher, active, name, fields, raw):
                 spelling_edits=changes,suggestion_info=preview)
 
 
+def related_reference(store, matcher, active, raw, fields):
+    """Find a nearby catalog spelling for review, keeping all OCR numbers literal."""
+    from rapidfuzz.distance import DamerauLevenshtein
+    if set(fields) - {"unconfirmed_number", "form", "dose", "frequency", "duration", "time_of_day", "meal_instruction"}:
+        return {}
+    text=re.sub(r"^(?:t|tab|cap)\.\s*", "", raw.strip(), flags=re.I)
+    match=re.fullmatch(r"([a-z]{4,24})(?:\s*[- ]?\d{1,4}(?:k|cap)?)?\.?",text,re.I)
+    if not match:
+        return {}
+    spelling=match[1].lower()
+    # Prefer names that share the first three letters and allow a small
+    # number of edits. Keep ambiguous lookalikes out of the results.
+    catalog={name.lower():name for name in matcher.names.values()
+             if name.isascii() and name.isalpha()}
+    brands={}
+    for product in active:
+        brand=product["identity"]["brand"]
+        if brand.isascii() and brand.isalpha():
+            catalog[brand.lower()]=brand
+            brands.setdefault(brand.lower(),[]).append(product)
+    ranked=sorted((DamerauLevenshtein.distance(spelling,key),key)
+                  for key in catalog if key.startswith(spelling[:3]) and len(key)>=4)
+    if not ranked:
+        return {}
+    distance,key=ranked[0]
+    if not 0<distance<=(3 if len(key)>=8 and len(spelling)>=7 else 2):
+        return {}
+    if len(ranked)>1 and ranked[1][0]-distance<2:
+        return {}
+    target=catalog[key]
+    reference=store.lookup_information(target)
+    variants=brands.get(key,[])
+    with store.connect() as db:
+        known_brand=db.execute("SELECT 1 FROM product WHERE brand=? COLLATE NOCASE",(target,)).fetchone()
+    if known_brand and not variants:
+        return {}
+    if fields.get("form") and variants:
+        forms={canonical(value) for value in fields["form"]}
+        variants=[p for p in variants if canonical(p["identity"]["form"]) in forms]
+        if not variants:
+            return {}
+    if not variants and (not reference or not reference.get("uses")):
+        return {}
+    # A variant is an example from the catalog. Its strength does not
+    # change the OCR or constrain clinical decisions about the prescription.
+    example=variants[0] if len(variants)==1 else None
+    if example:
+        identity=example["identity"]
+        variant_name=identity["brand"]+" "+identity.get("strength","").removesuffix(" mg")
+        reference=store.lookup_information(variant_name.strip()) or reference
+    return {"name":target,"example":example,"information":reference}
+
+
 def resolve(store, matcher, raw):
     name,fields=parse(raw)
     result=dict(raw_text=raw,fields=fields,field_review=list(fields),status="unreadable",
@@ -339,6 +392,14 @@ def resolve(store, matcher, raw):
     if "unconfirmed_number" in fields or match["reason"]!="exact_reference_match":
         result["status"]="catalog match unavailable"
         result.update(comparison(store,matcher,active,name,fields,raw))
+        if not result.get("suggestion"):
+            related=related_reference(store,matcher,active,raw,fields)
+            if related:
+                result.update(status="needs review",reason="similar catalog name",related_reference=related)
+                if re.search(r"\d+cap\.?$",raw.strip(),re.I):
+                    # A fused unit after an uncertain name can be an OCR error.
+                    fields.pop("dose",None)
+                    result["field_review"]=list(fields)
         return result
     candidate=match["medicine_name"]
     # A short standalone reading can itself be a different valid brand.

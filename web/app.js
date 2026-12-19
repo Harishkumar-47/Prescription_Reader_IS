@@ -280,14 +280,19 @@ function priceLabels(prices){
   });
 }
 function saveable({item}){
-  if(spellingPreview(item))return false;
+  if(spellingPreview(item)||item.related_reference)return false;
   return medicineEvidence(item) || !!item.correction;
 }
 function spellingPreview(row){
   return !row.correction && !row.candidate && row.suggestion && row.suggestion_info && row.spelling_edits?.length;
 }
+function relatedLabel(row){
+  const related=row.related_reference;
+  const example=related?.example?.identity;
+  return related?"Possible catalog match · "+[related.name,example?.strength].filter(Boolean).join(" "):"";
+}
 function medicineEvidence(row){
-  return row.kind!=="schedule" && !!(spellingPreview(row) || row.selection || row.product || row.information ||
+  return row.kind!=="schedule" && !!(row.related_reference || spellingPreview(row) || row.selection || row.product || row.information ||
     row.options?.length || (!row.correction && row.candidate));
 }
 const cardButtons=new Map();
@@ -316,9 +321,10 @@ function cards(){
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||"Review region "+(n+1));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||"Review region "+(n+1));
     preview(b,row);
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
+    if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
     if(row.user_instruction){
       el(b,"span","Your instruction transcription · "+row.user_instruction.text);
@@ -377,7 +383,7 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
     }
   });
 }
@@ -387,7 +393,7 @@ function link(parent,url,label){
 }
 function details(row,n){
   active=row;show(row.page-1);cards();
-  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
@@ -482,17 +488,21 @@ function details(row,n){
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
       information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
-      reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
+      related_reference:null,reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
   if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
   }else if(!row.correction||row.selection||row.information){
-    const id=row.product?.identity||{},info=row.product?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{};
-    el(f,"h3",spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    const reference=row.related_reference;
+    const record=row.product||reference?.example;
+    const id=record?.identity||{};
+    const info={...(reference?.information||{}),...(record?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{})};
+    el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    if(reference)el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
     if(info.scope)el(f,"p",info.scope);
     const missing=[];
-    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":composition(row),"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
       if(!value){missing.push(label);continue}
       el(f,"strong",label);el(f,"p",value);
     }
@@ -503,7 +513,7 @@ function details(row,n){
     for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
     el(f,"h3","Sources");
     const seen=new Set();
-    for(const s of Object.values(row.product?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
     for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
       if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
     }

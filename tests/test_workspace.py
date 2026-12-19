@@ -644,3 +644,26 @@ def test_zero_or_broken_number_is_unresolved(app,raw):
 def test_valid_fraction_and_schedule(app):
     assert app.workspace.instruction_fields("0.5 mg 1-0-0 7 days")=={
         "strength":["0.5 mg"],"frequency":["1-0-0"],"duration":["7 days"]}
+
+
+@pytest.mark.parametrize("raw,name",[
+    ("dolss50","Dolo"),("Dailywhere 60K","Dailyshine"),("T.Thymonm 50cap","Thyronorm"),
+])
+def test_related_catalog_search_stays_review_only(app,raw,name):
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert row["related_reference"]["name"]==name
+    assert row["review_required"] and row["status"]=="needs review"
+    assert row["raw_text"]==raw and not row["candidate"] and not row["product"] and not row["options"]
+    assert "dose" not in row["fields"]
+    if name=="Dolo":
+        related=row["related_reference"]
+        assert related["example"]["identity"]["strength"]=="650 mg"
+        assert related["example"]["clinical"]["uses"] and related["information"]["serious_effects"]
+        with app.store.connect() as db:
+            db.execute("UPDATE product SET enabled=0 WHERE id='in-dolo-650'")
+        assert not catalog.resolve(app.store,app.matcher,raw).get("related_reference")
+
+
+@pytest.mark.parametrize("raw",["N. Calazolin","Clinic header","Dolo 500 mg tablet","dolss 500 mg","dolss 50 ER"])
+def test_weak_search_declines_unrelated_or_explicit_conflict(app,raw):
+    assert not catalog.resolve(app.store,app.matcher,raw).get("related_reference")
