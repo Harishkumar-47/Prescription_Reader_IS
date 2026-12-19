@@ -153,3 +153,39 @@ link. Replaying the new instruction parser response for a manually entered
 end-to-end pass on the new backend. The running server returned 404 on
 /api/instruction. The full Python suite passed 238 checks with two SWIG
 warnings. Node smoke checks passed. The browser spec was syntax checked.
+
+## Integrated reader release checks
+
+The pre-change local checkout was d466d53, 20 commits ahead of the recorded
+remote develop ref. The launch directory was a mirror of the working copy.
+The sandbox could neither connect to a local server on port 8000 nor bind
+a replacement server. The Chromium extension was available for a fixture
+replay. The fixture was an artificial prescription drawn in Canvas and was
+used for both screenshots in docs/screens/reader-before-integrated.png and
+docs/screens/reader-after-integrated.png. It verified 360, 768, 1280 and
+1440 pixel widths without horizontal overflow, the mobile switch, 150%
+zoom, and keyboard opening of the detail drawer. It used controlled
+candidate output and does not establish live upload or OCR correctness.
+
+A fresh real CPU probe exercised the application decoder on the same four
+previously inspected page crops (Azee, Dolo 650, Pan, Tusq). It loaded
+medicine_ocr_best by its verified b389ddf… digest. Greedy and first beam
+each got 0/4 raw exact, CER 89.47%, WER 100%. No emitted alternative was an
+exact reference match. Peak process memory was 594,292 KiB. The earlier
+epoch3 comparison on these same four crops is reported above. The smaller
+checkpoint and three-beam search provided no basis to change defaults.
+
+Layout alone on the local public demo, 1024 × 1536 pixels, returned three
+name boxes and ten nearby evidence strips in each version. This intake has
+only one page and no independent cohort. It cannot measure recognition
+generalization, review precision or prescription completeness. The single
+page is development evidence and is excluded from final research gates.
+
+The focused regression suite covers fractional slots, week days, durations,
+concentration, quantity, digit conflicts, source revisions, coordinate
+rotation, exposure of unknowns, and a PDF rejection check. A concurrent
+run hit a Poppler wall timeout. Twelve focused checks passed on rerun,
+including the PDF case. No representative confidence calibration was run.
+The 200 item group minimum and precision, coverage and recall gates are
+unmet. No trained region detector, new fine-tuned weights or approved
+national catalog import was delivered in this update.

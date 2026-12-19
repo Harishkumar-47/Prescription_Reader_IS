@@ -68,3 +68,24 @@ was tuned to promote its output. The 17,640 CTC interval proposals came from
 2,816 correctly transcribed training words. Letter boundaries are estimates,
 not verified supervision. Proposals were generated after training and remain
 in the temporary Colab runtime. Rerun the inspector to recreate them.
+
+## Integrated reader update
+
+The locally verified weight inventory includes epoch3
+`590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e`,
+medicine_ocr_best
+`b389ddff73c4f6faa48196ad69d22096c8479df45b5c0f6f03d738a940fe7c`
+and medicine_ocr_validation_preview
+`f36eef679d55778cb7c4512b704e887863cb9c5f94f05351089edbd8188e5dba`.
+The machine has 7.6 GiB RAM and about 171 GiB available storage. No local CUDA
+device or verified cloud GPU was accessible. No new weights were fitted.
+The epoch3 launch remains the recommended measured local configuration.
+The historical epoch 8 artifact remains absent.
+
+The optional decoder shares one encoder pass between greedy and three beams
+on a single crop, with a cap of 32 generated tokens. EOS absence at the cap
+marks a potentially truncated reading. Raw sequence scores are search
+scores. No per-letter probability or identity probability is estimated.
+Catalog candidates produced from other sequences stay review-only.
+The current data lack the independent labels and group sizes needed to
+fit confusion weights or calibrate identity. Research gates remain unmet.

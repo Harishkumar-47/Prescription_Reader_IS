@@ -33,15 +33,17 @@ def image(raw):
         raise ValueError("Use a readable JPEG, PNG, WebP or PDF.") from exc
 
 
-def encoded(im):
+def encoded(im, *, lossless=False):
     buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=94)
+    im.save(buf, format="PNG" if lossless else "JPEG", quality=94)
     return base64.b64encode(buf.getvalue()).decode()
 
 
 def preview(im, words=()):
+    source_width,source_height=im.size
     im.thumbnail((2200, 2200))
-    return dict(image=encoded(im), width=im.width, height=im.height, words=words)
+    return dict(image=encoded(im), width=im.width, height=im.height, words=words,
+                source_width=source_width,source_height=source_height)
 
 
 def _poppler(*args):
@@ -276,7 +278,23 @@ def lines(im, *, prefer_list=True):
     if marked:
         return marked
     result=[]
-    for top,bottom in bands(ink.sum(1),max(2,w//600),max(2,h//350)):
+    bands_on_page=bands(ink.sum(1),max(2,w//600),max(2,h//350))
+    if any(end-start>.09*h for start,end in bands_on_page):
+        # A large continuous shadow can join separate writing lines.
+        # Find local contrast on a separate mask and keep source pixels intact.
+        import numpy as np
+        from PIL import ImageFilter
+        gray=im.convert("L")
+        local=np.asarray(gray.filter(ImageFilter.GaussianBlur(max(2,w/100))),dtype=np.int16)-np.asarray(gray)>30
+        local[:,:max(1,w//80)]=False
+        local[:,-max(1,w//80):]=False
+        local[:,local.mean(0)>.62]=False
+        local[local.mean(1)>.62,:]=False
+        local_bands=bands(local.sum(1),max(3,w//135),max(2,h//350))
+        if len(local_bands)>len(bands_on_page) and local.sum()>.0004*w*h:
+            ink=local
+            bands_on_page=local_bands
+    for top,bottom in bands_on_page:
         height=bottom-top
         if height<max(5,h//400):
             continue
@@ -381,4 +399,6 @@ def locate(pipeline,value, *, all_lines=False):
     if min(im.size)<80:
         quality.append("Low resolution. Move closer and keep the camera steady.")
     return dict(mode="detector" if found["regions"] else "list words" if marked else "line proposals",regions=regions[:100],
-                truncated=bool(found.get("truncated") or len(regions)>100),quality=quality)
+                truncated=bool(found.get("truncated") or len(regions)>100),
+                unprocessed=max(0,len(regions)-100) or (None if found.get("truncated") else 0),
+                quality=quality)

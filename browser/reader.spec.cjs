@@ -75,6 +75,9 @@ test.describe('deterministic browser checks',()=>{
     await page.screenshot({path:testInfo.outputPath('fixture-desktop.png')});
     await page.setViewportSize({width:375,height:812});
     expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+    await page.locator('#viewResults').click();
+    await expect(page.locator('#cards .card').first()).toBeVisible();
+    await page.locator('#viewPage').click();
     await page.screenshot({path:testInfo.outputPath('fixture-mobile.png'),fullPage:true});
     await page.locator('#camera').setInputFiles(upload);
     await expect(page.locator('.card')).toHaveCount(0);
@@ -154,8 +157,7 @@ test('mocked instruction line stays visible and can be separated',async({page})=
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
   await expect(page.locator('.card')).toHaveCount(1);
-  await expect(page.locator('#unmatched')).toBeHidden();
-  await page.locator('#toggleRegions').click();
+  await expect(page.locator('#unmatched')).toBeVisible();
   await expect(page.locator('.card .snippet')).toHaveCount(2);
   await page.locator('.card').click();
   await page.getByRole('button',{name:'Review as separate medicine'}).click();
@@ -171,8 +173,7 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
-  await expect(page.locator('#unmatched')).toBeHidden();
-  await page.locator('#toggleRegions').click();
+  await expect(page.locator('#unmatched')).toBeVisible();
   const card=page.locator('.card').first();
   await card.click();
   const correct=async text=>{

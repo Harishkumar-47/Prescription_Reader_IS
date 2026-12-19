@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 import time
+from datetime import date
 
 
 
@@ -17,6 +18,13 @@ CREATE TABLE IF NOT EXISTS prescription(id INTEGER PRIMARY KEY AUTOINCREMENT, pa
 CREATE TABLE IF NOT EXISTS prescription_item(id INTEGER PRIMARY KEY, prescription_id INTEGER REFERENCES prescription ON DELETE CASCADE, product_id TEXT REFERENCES product, original TEXT, dose TEXT, frequency TEXT, duration TEXT, route TEXT, evidence TEXT, review_state TEXT);
 CREATE TABLE IF NOT EXISTS correction(id INTEGER PRIMARY KEY, item_id INTEGER REFERENCES prescription_item ON DELETE CASCADE, actor INTEGER REFERENCES patient, label TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
 """
+
+
+def migrate(db):
+    db.executescript(DDL)
+    for table,column in (("doctor","specialization"),("prescription","issued_on")):
+        if column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
 def token_hash(token):
@@ -61,7 +69,7 @@ def account(store, token, action, payload):
             db.execute("DELETE FROM session WHERE digest=?",(key,))
             return {"cookie":"" if action=="logout" else authenticate(db,action,payload)}
         user=db.execute("SELECT patient.id,username,role FROM session JOIN patient ON patient.id=session.patient_id WHERE digest=?",(key,)).fetchone()
-        doctors=[dict(r) for r in db.execute("SELECT id,name,clinic FROM doctor WHERE active")]
+        doctors=[dict(r) for r in db.execute("SELECT id,name,clinic,specialization FROM doctor WHERE active")]
         if action=="me":
             return {"user":dict(user) if user else None,"doctors":doctors}
         if not user:
@@ -83,9 +91,15 @@ def account(store, token, action, payload):
             doctor=payload.get("doctor") or None
             if doctor and doctor not in [d["id"] for d in doctors]:
                 raise ValueError("Unknown doctor")
-            rid=db.execute("INSERT INTO prescription(patient_id,doctor_id) VALUES(?,?)",(uid,doctor)).lastrowid
+            issue=payload.get("issued_on") or None
+            if issue is not None:
+                if not isinstance(issue,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",issue):
+                    raise ValueError("Enter the written issue date as a calendar date.")
+                issue=date.fromisoformat(issue).isoformat()
+            rid=db.execute("INSERT INTO prescription(patient_id,doctor_id,issued_on) VALUES(?,?,?)",
+                           (uid,doctor,issue)).lastrowid
             for item in items:
-                evidence={k:item.get(k) for k in ("raw_text","secondary","page","box","fields","candidate","status","versions","field_review","pdf_check","dimensions","rotation","source","product_candidate","selection","selectionCatalog","originalBox","name_only","check_method","possibleInstructions","context_readings","user_instruction")}
+                evidence={k:item.get(k) for k in ("raw_text","secondary","page","box","fields","field_spans","item_id","page_id","instruction_scope","ocr_hypotheses","candidate","status","versions","field_review","pdf_check","dimensions","rotation","source","product_candidate","selection","selectionCatalog","originalBox","name_only","check_method","possibleInstructions","context_readings","user_instruction")}
                 contexts=evidence.get("context_readings") or []
                 if not isinstance(contexts,list) or len(contexts)>4 or any(
                         not isinstance(c,dict) or not isinstance(c.get("raw_text"),str) for c in contexts):
@@ -119,11 +133,14 @@ def account(store, token, action, payload):
         if user["role"]!="admin":
             raise PermissionError("Admin access required.")
         if action=="doctor":
+            specialization=payload.get("specialization") or None
+            if specialization is not None:
+                specialization=text(specialization)
             if payload.get("id"):
-                db.execute("UPDATE doctor SET name=?,clinic=?,active=? WHERE id=?",
-                           (text(payload["name"]),text(payload["clinic"]),int(payload.get("active") is True),payload["id"]))
+                db.execute("UPDATE doctor SET name=?,clinic=?,specialization=?,active=? WHERE id=?",
+                           (text(payload["name"]),text(payload["clinic"]),specialization,int(payload.get("active") is True),payload["id"]))
             else:
-                db.execute("INSERT INTO doctor(name,clinic) VALUES(?,?)",(text(payload["name"]),text(payload["clinic"])))
+                db.execute("INSERT INTO doctor(name,clinic,specialization) VALUES(?,?,?)",(text(payload["name"]),text(payload["clinic"]),specialization))
         elif action=="toggle":
             if payload["kind"] not in ("product","source"):
                 raise ValueError("Invalid record.")
@@ -137,4 +154,4 @@ def correct(db,uid,iid,label):
     if not db.execute("SELECT 1 FROM prescription_item i JOIN prescription p ON p.id=i.prescription_id WHERE i.id=? AND p.patient_id=?",(iid,uid)).fetchone():
         raise PermissionError("Record unavailable.")
     db.execute("INSERT INTO correction(item_id,actor,label) VALUES(?,?,?)",(iid,uid,text(label)))
-    db.execute("UPDATE prescription_item SET review_state='user confirmed', product_id=NULL WHERE id=?",(iid,))
+    db.execute("UPDATE prescription_item SET review_state='user corrected', product_id=NULL WHERE id=?",(iid,))

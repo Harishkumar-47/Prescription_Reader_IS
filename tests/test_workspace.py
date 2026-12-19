@@ -667,3 +667,51 @@ def test_related_catalog_search_stays_review_only(app,raw,name):
 @pytest.mark.parametrize("raw",["N. Calazolin","Clinic header","Dolo 500 mg tablet","dolss 500 mg","dolss 50 ER"])
 def test_weak_search_declines_unrelated_or_explicit_conflict(app,raw):
     assert not catalog.resolve(app.store,app.matcher,raw).get("related_reference")
+
+
+@pytest.mark.parametrize("notation,slots",[
+    ("1-0-1",("1","0","1")),("0-0-1",("0","0","1")),("1-1-1",("1","1","1")),
+    ("1/2-0-1/2",("1/2","0","1/2")),("1 0 1",("1","0","1")),
+    ("1 – 0 – 1",("1","0","1")),
+])
+def test_schedule_spans_keep_fractional_slots_and_source(notation,slots):
+    raw="Tab. Example   "+notation+"    15 days"
+    _,fields,spans=catalog.parse_spans(raw)
+    assert fields["frequency"]==[notation]
+    assert fields["duration"]==["15 days"]
+    span=next(s for s in spans if s["field"]=="frequency")
+    assert tuple(span["value"].values())==slots
+    assert span["raw"]==raw[span["start"]:span["end"]]==notation
+
+
+def test_typed_weekly_quantity_duration_and_units():
+    _,fields,spans=catalog.parse_spans("50 mcg twice weekly Mon and Thu for 8 weeks")
+    assert fields["strength"]==["50 mcg"] and fields["frequency"]==["twice weekly"]
+    assert fields["weekdays"]==["Mon and Thu"]
+    assert next(s for s in spans if s["field"]=="duration")["value"]=={"amount":8,"unit":"weeks"}
+    assert catalog.field_value("duration","1 month")[0]=={"amount":1,"unit":"month"}
+    assert catalog.parse("Qty: 30 tablets")==("",{"quantity":["Qty: 30 tablets"]})
+    assert catalog.parse("120 mg/5 ml")[1]=={"strength":["120 mg/5 ml"]}
+
+
+def test_review_candidates_preserve_digits_and_unknowns(app):
+    primary=catalog.resolve(app.store,app.matcher,"Dolo 500 mg")
+    hypotheses=[dict(text="Dolo 500 mg",method="greedy"),dict(text="Dolo 650 mg",method="beam")]
+    assert all(c["evidence"]!="Dolo 650 mg" for c in
+               catalog.review_candidates(app.store,app.matcher,primary,hypotheses,primary["fields"]))
+    unknown=catalog.resolve(app.store,app.matcher,"Xqwertina")
+    assert catalog.review_candidates(app.store,app.matcher,unknown,[],{})==[]
+    both=catalog.resolve(app.store,app.matcher,"Dolo or Crocin")
+    assert both["reason"]=="possible alternatives on one line" and both["candidate"] is None
+
+
+def test_written_issue_date_is_separate_from_saved_time(app):
+    username="date-reader"
+    session=accounts.account(app.store,"","register",dict(username=username,password="value-for-date-test"))["cookie"]
+    entry={"raw_text":"Example", "fields":{}, "item_id":"page1-item1"}
+    with pytest.raises(ValueError):
+        accounts.account(app.store,session,"save",dict(consent=True,items=[entry],issued_on="2026-02-30"))
+    accounts.account(app.store,session,"save",dict(consent=True,items=[entry],issued_on="2026-07-12"))
+    saved,=accounts.account(app.store,session,"history",{})["records"]
+    assert saved["issued_on"]=="2026-07-12" and saved["created"]!=saved["issued_on"]
+    assert saved["items"][0]["evidence"]["item_id"]=="page1-item1"

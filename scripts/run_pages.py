@@ -61,7 +61,7 @@ def pipeline_hash():
     return h.hexdigest()
 
 
-def analyze(app,data,policy=None):
+def analyze(app,data,policy=None, *, alternatives=False):
     report=[]
     dispatch=app.workspace.dispatch
     for page in data:
@@ -82,14 +82,24 @@ def analyze(app,data,policy=None):
             continue
         for number,preview in enumerate(previews,1):
             entry=dict(page,sha256=digest,predictions=[],decision=DECISION)
+            entry.setdefault("id",digest[:16])
             if len(previews)>1:
                 entry["id"]+=f"-{number}"
             try:
                 im=image(decode(preview["image"]))
-                if "truth" in page and max(image(raw).size)>2200:
+                source=im if raw.startswith(b"%PDF-") else image(raw)
+                if "truth" in page and not raw.startswith(b"%PDF-") and max(source.size)>2200:
                     raise ValueError("Supply truth in oriented preview coordinates")
                 regions=dispatch("/api/locate",dict(image=preview["image"]),"")
-                entry.update(detector=regions["mode"],truncated=regions["truncated"],quality_flags=regions["quality"])
+                entry.update(detector=regions["mode"],truncated=regions["truncated"],
+                             unprocessed=regions.get("unprocessed"),quality_flags=regions["quality"])
+                sx,sy=source.width/im.width,source.height/im.height
+
+                def crop(box):
+                    x,y,w,h=(box[k] for k in ("x","y","w","h"))
+                    chip=source.crop((round(x*sx),round(y*sy),round((x+w)*sx),round((y+h)*sy)))
+                    encoded_png=encoded(chip,lossless=True)
+                    return encoded_png if len(encoded_png)<=11184810 else encoded(chip)
                 for box in regions["regions"]:
                     x,y,w,h=(box[k] for k in ("x","y","w","h"))
                     prediction=dict(box=[x,y,w,h],accepted=False)
@@ -98,15 +108,19 @@ def analyze(app,data,policy=None):
                         prediction["word_box"]=[x,y,w,h]
                     entry["predictions"].append(prediction)
                     try:
-                        chip=encoded(im.crop((x,y,x+w,y+h)))
-                        context=[encoded(im.crop((c["x"],c["y"],c["x"]+c["w"],c["y"]+c["h"]))) for c in box.get("context",[])]
-                        result=dispatch("/api/read",dict(image=chip,context=context,name_only="word" in box and not box.get("multiple_words",False)),"")
+                        chip=crop(dict(x=x,y=y,w=w,h=h))
+                        context=[crop(c) for c in box.get("context",[])]
+                        result=dispatch("/api/read",dict(image=chip,context=context,alternatives=alternatives,name_only="word" in box and not box.get("multiple_words",False)),"")
                     except (ValueError,RuntimeError) as exc:
                         prediction.update(error=type(exc).__name__,raw_text="")
                         continue
                     fields={k:v[0] for k,v in result["fields"].items() if len(v)==1}
                     product=(result["product"] or {}).get("identity",{})
-                    prediction.update(fields,context_readings=result.get("context_readings",[]),context_boxes=box.get("context",[]),raw_text=result["raw_text"],suggestion=result.get("suggestion"),product_id=product.get("id"),
+                    prediction.update(fields,field_spans=result.get("field_spans",[]),
+                                      hypotheses=result.get("ocr_hypotheses",[]),
+                                      candidates=result.get("candidates",[]),
+                                      item_id=f'{entry["id"]}-{len(entry["predictions"])}',
+                                      context_readings=result.get("context_readings",[]),context_boxes=box.get("context",[]),raw_text=result["raw_text"],suggestion=result.get("suggestion"),product_id=product.get("id"),
                                       ingredients=product.get("composition"),candidate=result["candidate"],
                                       options=[o["id"] for o in result["options"]],status=result["status"],
                                       secondary=result.get("secondary"))
@@ -128,6 +142,7 @@ if __name__=="__main__":
     parser.add_argument("--verify",type=Path)
     parser.add_argument("--seed",type=int,default=42)
     parser.add_argument("--count",type=int,default=10)
+    parser.add_argument("--alternatives",action="store_true")
     parser.add_argument("--policy",type=Path)
     parser.add_argument("--final-sha256")
     args=parser.parse_args()
@@ -141,7 +156,7 @@ if __name__=="__main__":
         parser.error("Require unique page IDs")
     policy=json.loads(args.policy.read_text()) if args.policy else None
     verify_final(data,raw,args.final_sha256,policy)
-    report=analyze(app,data,policy)
+    report=analyze(app,data,policy,alternatives=args.alternatives)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     with args.output.open("x") as stream:
         json.dump(report,stream,indent=2)

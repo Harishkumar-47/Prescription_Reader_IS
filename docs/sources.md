@@ -60,3 +60,27 @@ The two reference updates are limited manual factual extracts. No bulk download,
 * [BD word images, Kaggle v1](https://www.kaggle.com/datasets/mamun1113/doctors-handwritten-prescription-bd-dataset) were downloaded in Colab with KaggleHub. The annotation fields are IMAGE, MEDICINE_NAME and GENERIC_NAME. The character target uses the literal lowercased MEDICINE_NAME only. The source does not supply isolated-character targets in these tables. No redistribution rights inferred. Keep trials and crops private.
 * [US MedlinePlus amlodipine](https://medlineplus.gov/druginfo/meds/a692044.html) and [telmisartan](https://medlineplus.gov/druginfo/meds/a601249.html) supplement NHM uses with selected adverse effects and precautions. Generic-level only.
 * [Torque Ferimac-XT](https://frontend.torquepharma.com/ferimac-xt) describes an Indian iron/folic-acid combination. Its limited examples are labeled as relating to that combination. They do not establish a prescription's exact product, dose, price or other formulations. Clinical summaries are manually extracted, unverified by a clinician. No bulk import. Publisher revisions unavailable.
+
+### Integrated review source check
+
+* [NRCeS national releases](https://www.nrces.in/services/national-releases)
+  describes the CDCI Flat Files masters and DISB software. The publisher
+  directs implementers to each package's License.txt. The archive bytes
+  and License.txt were unavailable during this run. No master records or
+  live service schema were imported.
+* [RxHandBD v3](https://data.mendeley.com/datasets/dsb5r6vskg/3) reports
+  5,578 word crops, 4,463 train and 1,115 test, under CC BY 4.0. The
+  [Zenodo release](https://zenodo.org/records/18478741) remains a separate
+  version reference. A mirror may share the same handwriting. No new
+  independent writer or crop totals are inferred from these links.
+* [Prescription regions v2](https://data.mendeley.com/datasets/k62rfd23kz/2)
+  describes 200 de-identified Bangladesh pages with YOLO-format boxes,
+  CC BY 4.0. [Bilingual prescription pages v2](https://data.mendeley.com/datasets/tg2hm7n2bs/2)
+  describes 1,000 Bangladesh prescription images with Bangla and English
+  annotations, CC BY 4.0. Package bytes and per-item relationship labels
+  were unavailable. No page training was started.
+
+The bundled snapshot has 93 legacy rows, 17 with use statements. The
+structured seed has 10 products, 9 with clinical statements and zero price
+observations. These counts describe bundled resources. There is no measured
+Indian population coverage denominator in this workspace.

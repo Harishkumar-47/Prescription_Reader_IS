@@ -165,3 +165,9 @@ assert.match(nodes.title.textContent,/Possible catalog match · Dolo 650 mg/);
 assert.ok(nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
 assert.ok(nodes.facts.children.some(x=>x.href==="https://example.org/info"));
 assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
+
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(rotateBox({x:40,y:80,w:100,h:25},220))',ctx)),
+  {x:115,y:40,w:25,h:100});
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(scaleBox({x:3,y:4,w:9,h:6},2,3))',ctx)),
+  {x:6,y:12,w:18,h:18});
+assert.match(vm.runInContext('timing({fields:{frequency:["1/2-0-1/2"]}})',ctx),/morning 1\/2 · afternoon 0 · night 1\/2/);

@@ -151,13 +151,18 @@ def products(store):
     return out
 
 
+SLOT = r"(?:[0-9]+/[1-9][0-9]*|[01]|[½¼¾])"
+SCHEDULE = rf"(?<![\w./–—-])(?:{SLOT}\s*[-–—]\s*{SLOT}\s*[-–—]\s*{SLOT}|[01] +[01] +[01])(?![\w./–—-])"
+WEEKDAY = r"(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
 PATTERNS = {
     "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?(?!\w)",
+    "quantity": r"\b(?:qty\.?\s*[:=]?\s*\d+(?:\s+(?:tablets|capsules))?|[1-9]\d\s+(?:tablets|capsules))\b",
     "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?|tsp|teaspoons?)\b",
-    "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|once daily|twice daily|daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
+    "frequency":rf"{SCHEDULE}|\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|as needed|once daily|twice daily|daily|(?:once|twice) weekly|weekly (?:once|twice)|weekly|every other day|alternate[- ]days?)\b",
+    "weekdays":rf"\b{WEEKDAY}\s*(?:and|&|,)\s*{WEEKDAY}\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
     "time_of_day":r"\b(?:morning|afternoon|evening|night|bedtime)\b",
-    "meal_instruction":r"\b(?:before|after|with) (?:food|meals?|breakfast|lunch|dinner)\b",
+    "meal_instruction":r"\b(?:(?:before|after|with) (?:food|meals?|breakfast|lunch|dinner)|(?:on (?:an )?)?empty stomach)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
     "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection)\b",
     "release":r"\b(?:SR|ER|CR|XR|MR|fast release)\b",
@@ -180,7 +185,9 @@ def components(composition):
 
 def snapshot(store):
     rows=products(store)
-    content=json.dumps([rows,store.reference_entries()],sort_keys=True)
+    with store.connect() as db:
+        sources=db.execute("SELECT id,enabled FROM source ORDER BY id").fetchall()
+    content=json.dumps([rows,store.reference_entries(),sources],sort_keys=True)
     return hashlib.sha256(content.encode()).hexdigest()
 
 
@@ -190,13 +197,36 @@ def canonical(value):
 
 
 def parse(raw):
-    text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*(?=[A-Za-z])", "", " ".join(raw.split()))
-    text=re.sub(r"^[-–•]\s+", "", text)
-    text=re.sub(r"^T\.\s+(?=[A-Za-z])", "Tab. ", text,flags=re.I)
+    name, fields, _ = parse_spans(raw)
+    return name, fields
+
+
+def parse_spans(raw):
+    """Return compatible legacy fields and typed evidence indexed into raw text."""
+    chars=[]
+    offsets=[]
+    for word in re.finditer(r"\S+",raw):
+        if chars:
+            chars.append(" ")
+            offsets.append(word.start()-1)
+        chars.extend(word[0])
+        offsets.extend(range(word.start(),word.end()))
+    text="".join(chars)
+    prefix=re.match(r"^(?:(?:\(\d+\)|\d+[.)])\s*(?=[A-Za-z])|[-–•]\s+)",text)
+    if prefix:
+        text=text[prefix.end():]
+        offsets=offsets[prefix.end():]
+    leading_form=re.match(r"^T\.\s*(?=[A-Za-z])",text,re.I)
     # A bare three-digit suffix before "tablet" is ambiguous. Retain the
     # number as evidence, never as a tablet count or an assumed mg value.
     remaining=list(text)
     fields={}
+    spans=[]
+    if leading_form:
+        fields["form"]=["Tab"]
+        remaining[:2]="  "
+        spans.append(dict(field="form",raw=raw[offsets[0]:offsets[1]+1],
+                          start=offsets[0],end=offsets[1]+1,value="tablet",status="observed"))
     for key,pattern in PATTERNS.items():
         for match in re.finditer(pattern,text,re.I):
             start,end=match.span()
@@ -204,7 +234,7 @@ def parse(raw):
                 # Keep a malformed number in the unresolved text. Never read
                 # the last digit of a split decimal or the denominator as dose.
                 if (any(not n.strip("0.") for n in re.findall(NUMBER,match.group()))
-                        or re.search(r"(?:(?<![\w–—-])\d+[.,]?\s+|[/]\s*|\d[,.]\s*|(?<!\w)-)$",text[:start])
+                        or re.search(r"(?:(?<![\w–—-])\d+[.,]?\s+|[/]\s*|\d[,.]\s*|(?<!\w)-)$","".join(remaining[:start]))
                         ):
                     continue
             if key=="dose" and re.fullmatch(r"\d{3,}\s*(?:tablets?|tabs?|capsules?|caps?)",match.group(),re.I):
@@ -220,9 +250,29 @@ def parse(raw):
             if "".join(remaining[start:end])!=match.group():
                 continue
             fields.setdefault(key,[]).append(match.group())
+            left,right=offsets[start],offsets[end-1]+1
+            value,status=field_value(key,match.group())
+            spans.append(dict(field=key,raw=raw[left:right],start=left,end=right,
+                              value=value,status=status))
             remaining[start:end]=" "*(end-start)
     name=re.sub(r"\bfor\b(?=\s*$)","","".join(remaining),flags=re.I)
-    return name.strip(" .,;"),fields
+    return name.strip(" .,;"),fields,sorted(spans,key=lambda span:span["start"])
+
+
+def field_value(key, text):
+    if key == "frequency":
+        if re.fullmatch(SCHEDULE,text,re.I):
+            return dict(zip(("morning","afternoon","night"),re.split(r"\s*[-–—]\s*| +",text))),"observed"
+        if text.upper() in {"OD","BD","BID","TDS","TID","QID","PRN","SOS"}:
+            return None,"ambiguous abbreviation"
+    if key == "duration":
+        match=re.fullmatch(r"(\d+)\s*(days?|weeks?|months?)",text,re.I)
+        return {"amount":int(match[1]),"unit":match[2].lower()},"observed"
+    if key == "strength":
+        return components({"observed":text})[0],"observed"
+    if key == "weekdays":
+        return [day[:3].lower() for day in re.findall(WEEKDAY,text,re.I)],"observed"
+    return text.casefold(),"observed"
 
 
 def product_names(identity):
@@ -342,11 +392,13 @@ def related_reference(store, matcher, active, raw, fields):
 
 
 def resolve(store, matcher, raw):
-    name,fields=parse(raw)
-    result=dict(raw_text=raw,fields=fields,field_review=list(fields),status="unreadable",
+    name,fields,spans=parse_spans(raw)
+    result=dict(raw_text=raw,fields=fields,field_spans=spans,field_review=list(fields),status="unreadable",
                 candidate=None,product=None,options=[],information=None,review_required=True)
     if any(c.isalpha() and not c.isascii() for c in raw):
         return dict(result,status="unsupported")
+    if re.search(r"\b[A-Za-z]+\s*(?:/|\bor\b)\s*[A-Za-z]+\b",name,re.I):
+        return dict(result,status="needs review",reason="possible alternatives on one line")
     if not name and "frequency" in fields:
         return dict(result,status="schedule · check timing",reason="schedule only",kind="schedule")
     if not re.search("[A-Za-z]{2}",name):
@@ -412,3 +464,34 @@ def resolve(store, matcher, raw):
     if not fields:
         result.update(information=info)
     return result
+
+
+
+def review_candidates(store,matcher,primary,hypotheses,observed):
+    """Return up to three distinct names. Beam results never select a product."""
+    output=[]
+    keys=set()
+    guarded=("strength","form","route","release")
+    for i,hypothesis in enumerate(hypotheses or [{"text":primary["raw_text"]}]):
+        if hypothesis.get("truncated"):
+            continue
+        row=primary if i==0 else resolve(store,matcher,hypothesis["text"])
+        if i and any(observed.get(k)!=row["fields"].get(k) and observed.get(k) for k in guarded):
+            continue
+        # An alternate beam cannot override explicitly read numbers or a
+        # multi-ingredient/alternative expression.
+        if i and (re.findall(NUMBER,primary["raw_text"])!=re.findall(NUMBER,hypothesis["text"]) or
+                  re.search(r"\+|/|\bor\b",parse(primary["raw_text"])[0],re.I)):
+            continue
+        related=row.get("related_reference") or {}
+        name=row.get("candidate") or row.get("suggestion") or related.get("name")
+        if not name or normalize_name(name) in keys:
+            continue
+        keys.add(normalize_name(name))
+        output.append(dict(name=name,evidence=hypothesis["text"],method=hypothesis.get("method","greedy"),
+                           confidence=None,status="review required",
+                           info=row.get("information") or row.get("suggestion_info") or related.get("information"),
+                           example=row.get("product") or related.get("example")))
+        if len(output)==3:
+            break
+    return output

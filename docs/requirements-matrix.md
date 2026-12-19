@@ -52,3 +52,23 @@ Baseline checked on develop at 6eb166a against the original report, easha.docx a
 | Uses, effects, precautions, references | Partial | data/medicines.csv and local SQLite notes for selected ingredients. Product-specific scope retained. No new price observations. |
 | Strength, continuation and instruction review | Partial | prescription/pages.py, prescription/workspace.py and web/app.js. Numbered layouts only for automatic neighboring strips. Recognition can miss decimals, doses and instructions. Manual entry and source review remain required. |
 | Live browser test after restart | Blocked | Playwright replay verified candidate details and timing. Original server process still lacks the instruction endpoint. |
+
+### Integrated reader refresh
+
+Rechecked the three supplied Office files in the parent workspace. The
+readable files were easha.docx, Prescription_Reader_Information_System.pptx
+and Prescription_Reader_Project_Report.docx. No (1) revisions were present.
+The slides propose MySQL and a Python framework. The implemented local
+HTTP server and SQLite preserve the patient, doctor, prescription and item
+relationships. User corrections and catalog selections remain separate
+from professional review.
+
+| Area | Status | Evidence |
+|---|---|---|
+| Upload, selection and page review | Implemented with bounded raster fallback | web/index.html, web/style.css, web/app.js and prescription/pages.py |
+| Source crops, zoom and rotation | Implemented for supported still images and raster PDFs | Source dimension check, scale transform, rotation and stable IDs |
+| Difficult OCR and ranked alternatives | Experimental | Opt-in three-beam decoding for single crops, full-string safety checks, no learned confusion matrix or calibration |
+| Dosage and schedule | Partial | Typed spans for literal fractions, weekdays, durations, concentration and quantity. Neighboring fields remain uncertain |
+| Doctor and dates | Implemented basic metadata | SQLite migration, profile specialty, distinct written issue date and saved timestamp |
+| National reach | Blocked | CDCI/DISB distribution terms and actual packages needed, no independent Indian coverage denominator |
+| Detector and new weights | Blocked | No verified training set with page relationships or GPU runtime |

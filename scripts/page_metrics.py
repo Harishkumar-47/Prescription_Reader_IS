@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from scripts.evaluate import metrics
 
-FIELDS=("ingredients","strength","form","release","product_id","dose","frequency","duration","route")
+FIELDS=("ingredients","strength","form","release","product_id","dose","frequency","duration","route","weekdays","quantity","meal_instruction")
 GROUPS=("vocabulary","writer","clinic","country","style","quality","source","script","catalog_coverage")
 GATES=dict(precision_lower=.95, coverage=.5, item_recall=.65, minimum_truth=200)
 
@@ -104,6 +104,12 @@ def score(groups):
     labeled_rows=[(t,p) for t,p in rows if t.get("product_id")]
     report["top1"]=rate(sum(t["product_id"]==p.get("product_id") for t,p in labeled_rows),labeled)
     report["top3"]=rate(sum(t["product_id"] in p.get("options",[])[:3] for t,p in labeled_rows),labeled)
+    names=[(t,p) for t,p in rows if t.get("name")]
+    def names_for(prediction):
+        return [p["name"].casefold() for p in prediction.get("candidates",[])][:3] or (
+            [prediction["candidate"].casefold()] if prediction.get("candidate") else [])
+    report["name_top1"]=rate(sum(t["name"].casefold() in names_for(p)[:1] for t,p in names),len(names))
+    report["name_top3"]=rate(sum(t["name"].casefold() in names_for(p) for t,p in names),len(names))
     report["candidate_coverage"]=rate(sum(bool(p.get("candidate")) for t,p in rows),decisions)
     report["false_extractions"]={k:sum(t.get(k) is None and bool(p.get(k)) for t,p in rows if k in t)
                                  for k in FIELDS[1:]}
@@ -139,6 +145,8 @@ def evaluate(data):
     times=sorted(p["seconds"] for p in data if "seconds" in p)
     return {"gates":GATES,"decision":DECISION,"intake":len(data),
             "failed":sum(bool(p.get("error")) for p in data),
+            "truncated_pages":sum(bool(p.get("truncated")) for p in data),
+            "known_unprocessed":sum(p.get("unprocessed") or 0 for p in data),
             "latency_seconds":{str(q):times[math.ceil(q*len(times))-1] for q in (.5,.95)} if times else None,
             "peak_kib":max((p.get("peak_kib",0) for p in data),default=0),
             "doctor_clustered_recall95":clustered(data),

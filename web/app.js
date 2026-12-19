@@ -25,12 +25,19 @@ async function api(path,payload,signal){
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
-let revision=0,excluded=[],unavailable=false;
+let revision=0,excluded=[],unavailable=false,zoom=1,reviewToggled=false;
 function overlaps(a,b){
   if(!a||!b)return false;
   const w=Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x));
   const h=Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
   return w*h>.64*Math.min(a.w*a.h,b.w*b.h);
+}
+function sameEntry(a,b){
+  if(!a||!b)return false;
+  const left=a.word||a,right=b.word||b;
+  const intersection=Math.max(0,Math.min(left.x+left.w,right.x+right.w)-Math.max(left.x,right.x))*
+    Math.max(0,Math.min(left.y+left.h,right.y+right.h)-Math.max(left.y,right.y));
+  return intersection/(left.w*left.h+right.w*right.h-intersection)>=.35;
 }
 function readiness(models){
   const list=Object.entries(models||{});
@@ -64,11 +71,30 @@ async function work(fn){
   finally{if(job===ctrl){job=null;busy(false)}}
 }
 function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
+function cropPayload(canvas){
+  const png=canvas.toDataURL("image/png").split(",")[1];
+  return png.length<=11184810?png:jpeg(canvas);
+}
+function scaleBox(box,sx,sy){
+  const x=Math.round(box.x*sx),y=Math.round(box.y*sy);
+  return {...box,x,y,w:Math.round((box.x+box.w)*sx)-x,h:Math.round((box.y+box.h)*sy)-y,
+    ...(box.word?{word:scaleBox(box.word,sx,sy)}:{}),
+    ...(box.context?{context:box.context.map(region=>scaleBox(region,sx,sy))}:{})};
+}
+function pagePreview(source){
+  const factor=Math.min(1,1800/Math.max(source.width,source.height));
+  if(factor===1)return source;
+  const reduced=document.createElement("canvas");
+  reduced.width=Math.round(source.width*factor);reduced.height=Math.round(source.height*factor);
+  reduced.getContext("2d").drawImage(source,0,0,reduced.width,reduced.height);
+  return reduced;
+}
 async function load(files){
   return work(async signal=>{
+    showMobileView("preview");reviewToggled=false;
     revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
-    $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
+    $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
     $("files").value=$("camera").value="";
     if(!files.length||files.length>6)throw Error("Choose one to six files.");
     const next=[];
@@ -82,6 +108,23 @@ async function load(files){
       if(next.length+data.pages.length>6)throw Error("Choose at most six pages in total.");
       for(const page of data.pages){
         const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
+        // Image files remain transient. Use the browser's EXIF-oriented source
+        // only when its dimensions agree with the server's validated image.
+        if(typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
+          try{
+            const bitmap=await createImageBitmap(file,{imageOrientation:"from-image"});
+            if(bitmap.width===page.source_width&&bitmap.height===page.source_height){
+              const source=document.createElement("canvas");source.width=bitmap.width;source.height=bitmap.height;
+              const graphics=source.getContext("2d",{alpha:false});
+              graphics.fillStyle="white";graphics.fillRect(0,0,source.width,source.height);
+              graphics.drawImage(bitmap,0,0);
+              bitmap.close();
+              next.push({c:source,words:page.words,rotation:0});
+              continue;
+            }
+            bitmap.close();
+          }catch{}
+        }
         const c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);
         next.push({c,words:page.words,rotation:0});
       }
@@ -110,7 +153,7 @@ $("sample").onclick=async()=>{
 // under a form-bearing line in the same column. Never infer a dose from OCR.
 function observations(row){
   const fields=row.fields||{};
-  const labels={strength:"Strength",dose:"Dose",duration:"Duration",time_of_day:"Time",meal_instruction:"Meals",route:"Route"};
+  const labels={strength:"Strength",dose:"Dose",duration:"Duration",quantity:"Quantity",weekdays:"Days",time_of_day:"Time",meal_instruction:"Meals",route:"Route"};
   const nearby=row.nearby_generic?["Nearby ingredient · "+row.nearby_generic+" · check association"]:[];
   if(row.unresolved_strength)nearby.push("Strength unclear");
   return [...nearby,...Object.entries(labels).filter(([k])=>fields[k]?.length).map(([k,v])=>v+" · "+fields[k].join(", ")),timing(row)].filter(Boolean);
@@ -119,7 +162,9 @@ function timing(row){
   const readings=row.correctedFrequency??row.fields?.frequency??[];
   if(readings.length!==1)return "";
   const literal=readings[0];
-  const slots=literal.match(/^([0-9])\s*[-–—]\s*([0-9])\s*[-–—]\s*([0-9])$/);
+  const slot="([0-9]+/[1-9][0-9]*|[0-9]|½|¼|¾)";
+  const slots=literal.match(new RegExp("^"+slot+"\\s*[-–—]\\s*"+slot+"\\s*[-–—]\\s*"+slot+"$"))||
+    literal.match(/^([01]) +([01]) +([01])$/);
   return slots?literal+" · Possible timing: morning "+slots[1]+" · afternoon "+slots[2]+" · night "+slots[3]+" · confirm with prescriber"
               :"Timing notation · "+literal+" · check original";
 }
@@ -154,9 +199,15 @@ function draw(){
   function outline(box,color){
     ctx.lineWidth=Math.max(2,c.width/300);ctx.strokeStyle=color;ctx.strokeRect(...coords.map(k=>box[k]));
   }
-  for(const {item,notes} of reviewGroups(items))if(item.page===index+1){
+  for(const [i,{item,notes}] of reviewGroups(items).entries())if(item.page===index+1){
     outline(item.box,item===active?"#bc4f08":medicineEvidence(item)?"#098479":"#806742");
-    if(item.box.word)outline(item.box.word,"#165dcc");
+    if(typeof ctx.fillText==="function"){
+      const size=Math.max(19,c.width/47),x=item.box.x,y=item.box.y;
+      ctx.fillStyle="#174c43";ctx.fillRect(x,y,size*1.6,size*1.2);
+      ctx.font=Math.round(size*.8)+"px sans-serif";ctx.fillStyle="white";
+      ctx.fillText(String(i+1),x+size*.28,y+size*.88);
+    }
+    if(item.box.word)outline(item.box.word,"#397c71");
     for(const note of notes)outline(note.box,"#936416");
   }
   if(selection)outline(selection,"#165dcc");
@@ -167,12 +218,38 @@ function show(i){
 }
 $("prev").onclick=()=>show(Math.max(0,index-1));
 $("next").onclick=()=>show(Math.min(pages.length-1,index+1));
+function setZoom(value){
+  zoom=Math.max(1,Math.min(4,value));canvas.style.width=(zoom*100)+"%";
+}
+$("zoomIn").onclick=()=>setZoom(zoom+.5);
+$("zoomOut").onclick=()=>setZoom(zoom-.5);
+$("zoomReset").onclick=()=>setZoom(1);
+function showMobileView(which){
+  $("home").dataset.view=which;
+  $("viewPage").setAttribute("aria-pressed",String(which==="preview"));
+  $("viewResults").setAttribute("aria-pressed",String(which==="results"));
+}
+$("viewPage").onclick=()=>showMobileView("preview");
+$("viewResults").onclick=()=>showMobileView("results");
+function rotateBox(box,height){
+  const {x,y,w,h}=box;
+  return {...box,x:height-y-h,y:x,w:h,h:w,
+    ...(box.word?{word:rotateBox(box.word,height)}:{}),
+    ...(box.context?{context:box.context.map(region=>rotateBox(region,height))}:{})};
+}
 $("rotate").onclick=()=>{
   const p=pages[index],c=document.createElement("canvas");c.width=p.c.height;c.height=p.c.width;
   const g=c.getContext("2d");g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(p.c,0,0);
+  const height=p.c.height;
   p.c=c;p.rotation=(p.rotation+90)%360;
   p.words=p.words.map(([x,y,r,b,t])=>[1-b,x,1-y,r,t]);
-  excluded=excluded.filter(a=>a.page!==index+1);items=items.filter(a=>a.page!==index+1);show(index);cards();msg("Rotated page. Analyze again to update its readings.");
+  for(const row of [...items,...excluded]){
+    if(row.page!==index+1)continue;
+    row.box=rotateBox(row.box,height);
+    if(row.originalBox)row.originalBox=rotateBox(row.originalBox,height);
+    row.rotation=p.rotation;row.dimensions=[c.width,c.height];
+  }
+  show(index);cards();msg("Page rotated.");
 };
 function select(box){
   selection=box;$("crop").hidden=false;canvas.classList.add("edit");inputs.forEach((f,i)=>f.value=box[coords[i]]);draw();
@@ -200,7 +277,7 @@ async function readContext(item,signal){
   const context=(box.context||[]).map(({x,y,w,h})=>{
     const strip=document.createElement("canvas");strip.width=w;strip.height=h;
     strip.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
-    return jpeg(strip);
+    return cropPayload(strip);
   });
   const result=await api("/api/context",{context},signal);
   signal.throwIfAborted();
@@ -212,13 +289,23 @@ async function read(i,box,source,signal){
   const cut=document.createElement("canvas");cut.width=w;cut.height=h;
   cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
+  const result=await api("/api/read",{image:cropPayload(cut),pdf,alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
-  return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
+  return {...result,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
+    page_id:"page-"+(i+1),page:i+1,dimensions:[c.width,c.height],rotation,box,source};
 }
 $("read").onclick=()=>work(async signal=>{
   msg("Reading selection…");const item=await read(index,selection,"manual",signal);
+  item.item_id=editing?.item_id||item.item_id;
+  if(editing?.user_instruction)item.user_instruction=editing.user_instruction;
+  if(editing?.correction){
+    item.correction=editing.correction;
+    item.options=editing.options;
+    item.selection=editing.selection;
+    if(item.selection)item.product=editing.product;
+    item.information=editing.information;
+  }
   item.originalBox=editing?.originalBox||editing?.box||item.box;
   items=items.filter(r=>r!==editing&&(r.page!==item.page||!overlaps(r.box,item.box)));
   excluded=excluded.filter(r=>r.page!==item.page||!overlaps(r.box,item.box));
@@ -233,14 +320,17 @@ $("analyze").onclick=()=>work(async signal=>{
   for(let i=0;i<pages.length;i++){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
-      const {regions,mode,truncated,quality=[]}=await api("/api/locate",{image:jpeg(pages[i].c),all_lines:allLines},signal);
+      const source=pages[i].c,preview=pagePreview(source);
+      const layout=await api("/api/locate",{image:jpeg(preview),all_lines:allLines},signal);
+      const {mode,truncated,quality=[]}=layout;
+      const regions=layout.regions.map(box=>scaleBox(box,source.width/preview.width,source.height/preview.height));
       signal.throwIfAborted();
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
       if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
       for(const [n,box] of regions.entries()){
-        if([...items,...excluded].some(r=>r.page===i+1&&(overlaps(r.box,box)||overlaps(r.originalBox,box))))continue;
+        if([...items,...excluded].some(r=>r.page===i+1&&(sameEntry(r.box,box)||sameEntry(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
         try{items.push(await read(i,box,mode,signal));count++}
         catch(e){signal.throwIfAborted();errors++;last=e.message;items.push({box,page:i+1,source:mode,status:"unreadable",raw_text:"",fields:{},error:last})}
@@ -248,7 +338,7 @@ $("analyze").onclick=()=>work(async signal=>{
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  const nearby=items.filter(row=>row.box?.context?.length&&!row.context_readings);
+  const nearby=items.filter(row=>row.box?.context?.length&&!row.context_readings&&!row.error);
   for(const [i,row] of nearby.entries()){
     msg("Checking strengths and directions · item "+(i+1)+" of "+nearby.length);
     try{await readContext(row,signal);cards()}
@@ -293,10 +383,11 @@ function relatedLabel(row){
 }
 function medicineEvidence(row){
   return row.kind!=="schedule" && !!(row.related_reference || spellingPreview(row) || row.selection || row.product || row.information ||
-    row.options?.length || (!row.correction && row.candidate));
+    row.options?.length || row.candidates?.length || (!row.correction && row.candidate));
 }
 const cardButtons=new Map();
 $("toggleRegions").onclick=()=>{
+  reviewToggled=true;
   $("unmatched").hidden=!$("unmatched").hidden;
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
 };
@@ -307,12 +398,16 @@ function cards(){
   const groups=reviewGroups(items);
   const pending=groups.filter(({item})=>!medicineEvidence(item)).length;
   $("unmatchedArea").hidden=!pending;
+  const failed=groups.filter(({item})=>item.error).length;
+  $("resultCount").textContent=groups.length?
+    [groups.length-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
+  if(pending===groups.length&&pending&&!reviewToggled)$("unmatched").hidden=false;
   const spellings=groups.filter(({item})=>!medicineEvidence(item)&&item.suggestion).length;
-  $("toggleRegions").textContent="Check other regions ("+pending+")"+
+  $("toggleRegions").textContent="Items needing review ("+pending+")"+
     (spellings?" · "+spellings+" spelling suggestion"+(spellings===1?"":"s"):"");
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
-  $("empty").hidden=groups.length>pending;
-  $("empty").textContent=pending?"No medicine candidate yet. Check the crops below or select a name manually.":"Readings will appear here after analysis.";
+  $("empty").hidden=groups.length>0;
+  $("empty").textContent=pending?"Open a region to review its text, or select a tighter crop.":"Readings will appear here after analysis.";
   $("saveArea").hidden=!groups.some(saveable)||!session?.user;
   groups.forEach(({item:row,notes},n)=>{
     const matched=medicineEvidence(row);
@@ -320,8 +415,9 @@ function cards(){
     cardButtons.set(row,b);
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
-    el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||"Review region "+(n+1));
+    if(row.item_id)b.setAttribute("data-item-id",row.item_id);
+    el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":"Review region "+(n+1)));
     preview(b,row);
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
@@ -333,6 +429,8 @@ function cards(){
       const fields=row.context_readings.flatMap(ctx=>observations(ctx));
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
+    const alternatives=(row.candidates||[]).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
+    if(alternatives.length)el(b,"span","Other possible names · "+alternatives.join(", "));
     if(!matched){
       if(row.kind!=="schedule"&&!row.correction&&!row.error){
         if(row.source==="manual"||row.box?.word){
@@ -391,9 +489,9 @@ function link(parent,url,label){
   if(!/^https:\/\//i.test(url))return;
   const a=el(parent,"a",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";
 }
-function details(row,n){
+function details(row,n,view=null){
   active=row;show(row.page-1);cards();
-  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
@@ -423,7 +521,18 @@ function details(row,n){
       note.separate=true;d.close();cards();draw();
     });
   }
-  button(evidence,"Recrop and retry",()=>{d.close();editing=row;$("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()});
+  button(evidence,"Recrop and retry",()=>{
+    d.close();editing=row;showMobileView("preview");
+    $("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()
+  });
+  if(row.box?.word){
+    button(evidence,"Read whole entry",()=>{
+      d.close();editing=row;showMobileView("preview");$("nameOnly").checked=false;
+      const {x,y,w,h}=row.box;
+      const bottom=Math.max(y+h,...(row.box.context||[]).map(strip=>strip.y+strip.h));
+      select({x,y,w,h:bottom-y});canvas.focus();
+    });
+  }
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
   const feedback=el(f,"p");feedback.setAttribute("role","status");
   async function lookup(path,body){
@@ -491,11 +600,21 @@ function details(row,n){
       related_reference:null,reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
+  if(row.candidates?.length){
+    el(f,"h3","Possible names");
+    el(f,"p","Identity confidence unavailable.");
+    for(const candidate of row.candidates){
+      button(f,"View "+candidate.name,()=>details(row,n,candidate));
+    }
+  }
+  if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
+    el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
+  }
   if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
   }else if(!row.correction||row.selection||row.information){
-    const reference=row.related_reference;
-    const record=row.product||reference?.example;
+    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
+    const record=view?view.example:row.product||reference?.example;
     const id=record?.identity||{};
     const info={...(reference?.information||{}),...(record?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{})};
     el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
@@ -524,7 +643,7 @@ function details(row,n){
 $("save").onclick=async()=>{
   const reviewed=reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,
     possibleInstructions:notes.map(({box,raw_text,secondary,correction,fields,correctedFrequency})=>({box,raw_text,secondary,correction,frequency:correctedFrequency??fields.frequency}))}));
-  try{await account("save",{items:reviewed,doctor:Number($("doctor").value),consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
+  try{await account("save",{items:reviewed,doctor:Number($("doctor").value),issued_on:$("issuedOn").value,consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
 };
 async function init(){
   const path=location.pathname,root=$("other");
@@ -573,14 +692,14 @@ async function init(){
   }else if(path==="/doctors"){
     el(root,"h1","Doctor directory");
     el(root,"p","Local records only. No prescriptions or inferred identities are listed.");
-    for(const d of session.doctors){const block=el(root,"article");el(block,"strong",d.name);el(block,"p",d.clinic)}
+    for(const d of session.doctors){const block=el(root,"article");el(block,"strong",d.name);el(block,"p",[d.specialization,d.clinic].filter(Boolean).join(" · "))}
   }else if(path==="/history"){
     el(root,"h1","Saved readings");
     if(!user){el(root,"p","Sign in to view your history.");return}
     const {records}=await account("history");
     if(!records.length)el(root,"p","You have no saved readings.");
     for(const r of records){
-      const block=el(root,"article");el(block,"h2",r.created+" UTC");
+      const block=el(root,"article");el(block,"h2",r.issued_on?"Issued "+r.issued_on:"Issue date unavailable");el(block,"p","Saved "+r.created+" UTC");
       const doctor=session.doctors.find(d=>d.id===r.doctor_id);
       if(doctor)el(block,"p",doctor.name+" · "+doctor.clinic);
       for(const i of r.items){
@@ -608,7 +727,8 @@ async function init(){
     el(root,"h2","Doctor records");
     for(const d of [{},...session.doctors]){
       const group=el(root,"article"),name=field(group,"Doctor","text",d.name),clinic=field(group,"Clinic","text",d.clinic);
-      const update=async active=>{await account("doctor",{id:d.id,name:name.value,clinic:clinic.value,active});location.reload()};
+      const specialization=field(root,"Specialization (optional)","text",d.specialization||"");
+      const update=async active=>{await account("doctor",{id:d.id,name:name.value,clinic:clinic.value,specialization:specialization.value,active});location.reload()};
       button(group,d.id?"Update doctor":"Add doctor",()=>update(true));
       if(d.id)button(group,"Archive",()=>update(false));
     }

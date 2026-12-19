@@ -51,7 +51,7 @@ class Recognizer:
         image.save(png, format="PNG")
         return prediction, png.getvalue()
 
-    def predict_images(self,images):
+    def predict_images(self,images, *, alternatives=False):
         """Bounded internal batches of already validated instruction crops."""
         import torch
         from transformers import TrOCRProcessor, VisionEncoderDecoderModel
@@ -71,5 +71,29 @@ class Recognizer:
                 self.digest=digest
             pixels = self.processor(images=images, return_tensors="pt").pixel_values.to(self.device)
             with torch.inference_mode():
+                if alternatives:
+                    return self.decode_hypotheses(pixels)
                 generated = self.model.generate(pixels, max_new_tokens=32, num_beams=1, do_sample=False)
             return [t.strip() for t in self.processor.batch_decode(generated, skip_special_tokens=True)]
+
+
+    def decode_hypotheses(self,pixels):
+        """Run greedy and three beams over a shared encoder pass for one crop."""
+        from transformers.modeling_outputs import BaseModelOutput
+
+        hidden=self.model.get_encoder()(pixels).last_hidden_state
+        records=[]
+        for beams in (1,3):
+            output=self.model.generate(
+                encoder_outputs=BaseModelOutput(last_hidden_state=hidden),
+                max_new_tokens=32,num_beams=beams,num_return_sequences=beams,
+                do_sample=False,return_dict_in_generate=True,output_scores=beams>1)
+            texts=self.processor.batch_decode(output.sequences,skip_special_tokens=True)
+            eos=self.model.generation_config.eos_token_id
+            end_ids={eos} if isinstance(eos,int) else set(eos or [])
+            for i,(sequence,text) in enumerate(zip(output.sequences.tolist(),texts)):
+                score=float(output.sequences_scores[i]) if beams>1 else None
+                records.append(dict(text=text.strip(),method="greedy" if beams==1 else "beam",
+                                    sequence_score=score,truncated=len(sequence)>=33 and
+                                    not end_ids.intersection(sequence[1:])))
+        return records

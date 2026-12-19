@@ -14,7 +14,8 @@ class Workspace:
         self.processing = threading.BoundedSemaphore(1)
         self.signins = threading.BoundedSemaphore(1)
         with app.store.connect() as db:
-            db.executescript(accounts.DDL + catalog.SCHEMA)
+            accounts.migrate(db)
+            db.executescript(catalog.SCHEMA)
         seed = app.root / "data/india.json"
         self.versions = {"catalog":catalog.sync(app.store,seed.read_bytes()) if seed.exists() else "none"}
         for k,reader in (("primary",app.recognizer),("secondary",app.pipeline.verifier)):
@@ -43,7 +44,7 @@ class Workspace:
             raw=payload.get("text")
             if not isinstance(raw,str) or not raw.strip() or len(raw)>256:
                 raise ValueError("Enter up to 256 characters of written instructions.")
-            return {"text":raw,"fields":self.instruction_fields(raw),"review_required":True}
+            return self.annotate_context(raw) | {"text":raw}
         if path in ("/api/product","/api/correction"):
             # Revalidate the requested variant against the current enabled catalog.
             raw=payload.get("text")
@@ -87,7 +88,8 @@ class Workspace:
                 im=pages.image(pages.decode(value))
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
-                row=self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True)
+                row=self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True,
+                              alternatives=payload.get("alternatives") is True)
                 if payload.get("context"):
                     row["context_readings"]=self.instructions(payload["context"])
                 return row
@@ -103,7 +105,7 @@ class Workspace:
     def instruction_fields(raw):
         _,fields=catalog.parse(raw)
         return {k:v for k,v in fields.items() if k in
-                ("strength","frequency","duration","dose","meal_instruction","route","time_of_day")}
+                ("strength","frequency","duration","dose","meal_instruction","route","time_of_day","quantity","weekdays")}
 
     def annotate_context(self,raw):
         result={"raw_text":raw,"fields":self.instruction_fields(raw),"review_required":True}
@@ -120,6 +122,7 @@ class Workspace:
                 if not re.fullmatch(catalog.PATTERNS["strength"],tail,re.I):
                     result["fields"].pop("strength",None)
                     result["unresolved_strength"]=True
+        result["field_spans"]=[s for s in catalog.parse_spans(raw)[2] if s["field"] in result["fields"]]
         return result
 
     def instructions(self,images):
@@ -150,7 +153,7 @@ class Workspace:
                 item["error"]="Check this line manually"
         return evidence
 
-    def read(self,value,pdf,im=None, *, name_only=False):
+    def read(self,value,pdf,im=None, *, name_only=False, alternatives=False):
         if im is not None and pages.lacks_strokes(im):
             row=catalog.resolve(self.app.store,self.app.matcher,"")
             row.update(reason="insufficient image detail",word_count=0,name_only=name_only,
@@ -169,7 +172,10 @@ class Workspace:
             units=[value] if len(chips)==1 or (name_only and chips) else [pages.encoded(chip) for chip in chips]
         def transcribe(reader):
             return " ".join(reader.predict(chip)[0] for chip in units)
-        raw=transcribe(self.app.recognizer)
+        hypotheses=[]
+        if alternatives and im is not None and len(units)==1 and hasattr(self.app.recognizer,"decode_hypotheses"):
+            hypotheses=self.app.recognizer.predict_images([im],alternatives=True)
+        raw=hypotheses[0]["text"] if hypotheses else transcribe(self.app.recognizer)
         row=catalog.resolve(self.app.store,self.app.matcher,raw)
         norm=lambda s:" ".join(s.split()).casefold().rstrip(".,;:!?")
         if pdf:
@@ -198,9 +204,17 @@ class Workspace:
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
                 row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
-                           reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[])
+                           reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[],field_spans=[])
                 if keep_related:
                     row["status"]="needs review"
+        primary_truncated=bool(hypotheses and hypotheses[0]["truncated"])
+        if primary_truncated:
+            row.update(product=None,candidate=None,options=[],information=None,related_reference=None,
+                       suggestion=None,suggestion_info=None,status="needs review",reason="reading reached token limit")
+        row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":None}]
+        evidence_fields=catalog.parse(raw)[1]
+        row["candidates"]=catalog.review_candidates(self.app.store,self.app.matcher,row,hypotheses,evidence_fields)
+        row["instruction_scope"]="selection" if name_only else "region"
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
         row.update(versions=dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness()),

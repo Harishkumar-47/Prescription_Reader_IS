@@ -62,3 +62,24 @@ Treat the trainer's test key as development only. Audit all related images toget
 Inspect eligibility before proceeding. A failed gate keeps research acceptance disabled. Eligibility requires a single compatible option and observed strength and form. The research rule never confirms a user-facing result. Audit doctor and source grouping across the entire inventory before running. The runner checks the final digest, input bytes and calibration doctor separation. No digest can establish permission or genuine writer identity. Proposal coverage omits misses, so always examine item recall. Correlated handwriting reduces effective sample sizes.
 
 For browser tests REAL_FIXTURES points to a local JSON object with sha256 (loaded safetensors digest) and pages. Each page needs image (absolute path) and items in proposal order. Each item needs raw_text, candidate, fields (reviewed expected field arrays), status and product_id (null if unresolved). Use permitted regression samples only. Failures may include private values in console output. Keep reports local. Real tests disable traces and screenshots.
+
+## Integrated development checks
+
+Keep the archived model and training inputs private. Use the same path and
+arguments when resuming so the recovery fingerprint can match. The optional
+development-test flag produces the historical development evaluation after
+training. Keep the locked final partition in the separate page runner.
+
+```bash
+.venv/bin/python scripts/train_expanded_ocr.py --manifest data/private/splits.json --output outputs/expanded_ocr_v3 --epochs 10
+.venv/bin/python scripts/train_expanded_ocr.py --manifest data/private/splits.json --output outputs/expanded_ocr_v3 --epochs 10 --resume
+.venv/bin/python scripts/check_export.py --help
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python scripts/run_pages.py data/private/authorized_unseen models/epoch3 outputs/random-47.json --count 5 --seed 47
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python scripts/run_pages.py data/private/authorized_unseen models/epoch3 outputs/random-beams-47.json --count 5 --seed 47 --alternatives
+```
+
+Use a new output path on repeat. A folder run reports intake only. A reviewed
+manifest with truth labels can produce detection, OCR and identity metrics.
+Name top-1 and top-3 are distinct from exact product metrics. Raw sequence
+scores are available for research. User-facing confidence is unavailable
+until a representative calibration study passes the documented gates.

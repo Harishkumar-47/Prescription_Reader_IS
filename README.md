@@ -337,3 +337,23 @@ exactly transcribed training word. Cursive letters often overlap. These are
 unreviewed proposals and must never be imported as verified letter labels.
 No training images or letter crops should be committed. The recognizer
 cannot output digits and must not be used for strength or scheduling.
+
+### Reader workspace
+
+Use **Analyze Prescription** for page proposals or **Select region** when
+you want to control the crop. The preview can rotate, zoom and scroll.
+On phones, switch between **Preview** and **Results**. Review the
+numbered items and open a card to inspect its original text, instructions
+and sourced reference information. The optional alternatives setting
+compares three beams with the greedy reading on suitable single crops.
+It can increase processing time. Confidence remains unavailable.
+
+Start the measured local checkpoint from the project launch directory.
+
+```bash
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python app.py --model-dir models/epoch3
+```
+
+Use the same command and a previous verified model directory to roll back
+the model. See [study instructions](docs/study.md) for training,
+resume, artifact checks, and seeded page sampling.

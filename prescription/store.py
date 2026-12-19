@@ -69,7 +69,7 @@ class Store:
     def reference_entries(self):
         with self.connect() as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute("SELECT name, generic_name, source, notes FROM medicine_reference LEFT JOIN reference_notes USING(name_key) ORDER BY name_key")]
+            return [dict(row) for row in db.execute("SELECT r.name, r.generic_name, r.source, n.notes,                 i.ingredients, i.uses, i.dosage, i.precautions, i.source AS information_source                 FROM medicine_reference r LEFT JOIN reference_notes n USING(name_key)                 LEFT JOIN medicine_information i USING(name_key) ORDER BY r.name_key")]
 
     def lookup_information(self, name):
         """Stage 4 is an exact SQL lookup. OCR text is never used to generate facts."""

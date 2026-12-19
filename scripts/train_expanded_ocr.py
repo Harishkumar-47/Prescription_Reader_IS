@@ -36,6 +36,7 @@ def validate_manifest(splits):
     seen = set()
     files = {}
     owners = {}
+    signatures = {}
     for split in ("train", "validation", "test"):
         if not splits.get(split):
             raise ValueError(f"Missing or empty {split} split.")
@@ -63,6 +64,18 @@ def validate_manifest(splits):
             if pixels!=digest or raw!=row.get("sha256",raw) or raw in files:
                 raise ValueError("Changed or duplicate file. Rebuild the manifest.")
             files[raw]=pixels
+            # Normalize scale and right-angle rotation for an additional
+            # duplicate check. Flat artifacts have no useful stroke pattern.
+            gray=rgb.convert("L")
+            if gray.getextrema()[1]-gray.getextrema()[0]>=12:
+                for angle in (0,90,180,270):
+                    orientation=gray.rotate(angle,expand=True).resize((48,48)).tobytes()
+                    average=sum(orientation)/len(orientation)
+                    relative=bytes(min(255,max(0,round(v-average)+128))//16 for v in orientation)
+                    fingerprint=hashlib.sha256(relative).hexdigest()
+                    if signatures.setdefault(fingerprint,split)!=split:
+                        raise ValueError("Cross-partition resized or rotated image; review common source.")
+
     return hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
 
 
@@ -94,6 +107,7 @@ def main():
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--development-test", action="store_true",help="Explicitly evaluate the development test partition after training.")
     parser.add_argument("--start-from", type=Path, help="Continue from a local best_model with a fresh optimizer")
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.accumulation, args.patience) < 1:
@@ -274,6 +288,10 @@ def main():
     del optimizer, scheduler, model
     torch.cuda.empty_cache()
     model = VisionEncoderDecoderModel.from_pretrained(best_dir, local_files_only=True).to(device)
+    if not args.development_test:
+        archive=export_checkpoint(output,evaluated=False)
+        print("Validation-selected archive",archive,flush=True)
+        return
     # The historical test key is a development partition only.
     readings = evaluate("test")
     report = {"partition":"development evaluation only", "model_id": MODEL_ID, "best_epoch": best_epoch,

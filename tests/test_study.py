@@ -108,3 +108,21 @@ def test_locked_final_rejects_changed_pages_and_shared_doctors(tmp_path):
     image.write_bytes(b"changed")
     with pytest.raises(ValueError,match="changed"):
         verify_final([row],b"manifest",digest,policy)
+
+
+def test_training_rejects_rotated_cross_split_duplicate(tmp_path):
+    import hashlib
+    from PIL import ImageDraw
+    from scripts.train_expanded_ocr import validate_manifest
+
+    source=Image.new("RGB",(80,80),"white")
+    ImageDraw.Draw(source).line((6,19,64,40), fill="black", width=9)
+    test=Image.new("RGB",(80,80),"red")
+    splits={}
+    for split,im in zip(("train","validation","test"),(source,source.rotate(90),test)):
+        path=tmp_path/f"{split}.png"
+        im.save(path)
+        splits[split]=[dict(image=str(path),text="reviewed",sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                            pixel_sha256=hashlib.sha256(str(im.size).encode()+im.tobytes()).hexdigest())]
+    with pytest.raises(ValueError,match="rotated"):
+        validate_manifest(splits)
