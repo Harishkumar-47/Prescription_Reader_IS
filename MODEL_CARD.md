@@ -42,3 +42,29 @@ See [sources](docs/sources.md). There are ten structured Indian product entries,
 ### December 16 decision
 
 Retain the existing checkpoints. No new training run, promotion, detector weights or independent Indian evaluation. Zero eligible Indian benchmark pages, writers, clinics and items were available in this checkout. None of the research gates can be established. The four inspected Bangladesh crops in the [validation log](docs/validation.md) remain development examples. Model hashes are unchanged. Roll back a candidate by restarting with the prior explicit model directory. Never substitute an upstream checkpoint for a missing local export.
+
+## 19 December 2026 • experimental character recognizer
+
+The production default remains the explicitly selected local TrOCR preview.
+A separate small CNN, bidirectional GRU and CTC model learned lowercased
+character sequences from the BD v1 Kaggle word labels, using 160 × 32 grayscale
+input, 40 time steps, seed 47 and AdamW. Colab provided two CPU cores,
+PyTorch 2.14.1+cpu and no GPU. Training ran 12 epochs, then resumed through
+epoch 24. Epoch 23 was selected by validation exact matches. A fresh process
+reloaded it and reproduced 271/756 exact matches (35.85%). All 756 names
+appeared in training. No held-out name, writer or Indian test score is available.
+
+The experiment used 2,903 training crops and 756 validation crops covering
+78 lowercased names. Decoded grayscale duplicates were grouped, inconsistent
+groups dropped and test-group examples excluded. Writer, clinic and near-copy
+independence were not established. The alphabet contains 23 Latin letters,
+space and hyphen. It does not include j, q, w or digits. This model cannot
+read strength or dose reliably and is excluded from medicine decisions.
+
+The local reload produced 0/4 exact on the previously inspected bilingual
+crops and 0/4 on RxHandBD practice examples, versus the existing epoch3
+1/4 and 4/4. This rejected the experimental model for deployment. No threshold
+was tuned to promote its output. The 17,640 CTC interval proposals came from
+2,816 correctly transcribed training words. Letter boundaries are estimates,
+not verified supervision. Proposals were generated after training and remain
+in the temporary Colab runtime. Rerun the inspector to recreate them.

@@ -54,3 +54,9 @@ One historical identity record from [NPPA, 2022 worksheet, page 21](https://nppa
 * [CDSCO drug data](https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp), India, dynamic register, entries 2855, 3104 and 3286, accessed 2026-12-19. Five ingredient names only. No transfer of combination uses to individual ingredients or evidence of an exact marketed product.
 
 The two reference updates are limited manual factual extracts. No bulk download, license grant, independent clinical review, price, exact product or new trained weights. Source file hashes and immutable publisher revisions were unavailable for these two extracts. The CSV tracks the reference URL on each row.
+
+### Character experiment and candidate references • 19 December 2026
+
+* [BD word images, Kaggle v1](https://www.kaggle.com/datasets/mamun1113/doctors-handwritten-prescription-bd-dataset) were downloaded in Colab with KaggleHub. The annotation fields are IMAGE, MEDICINE_NAME and GENERIC_NAME. The character target uses the literal lowercased MEDICINE_NAME only. The source does not supply isolated-character targets in these tables. No redistribution rights inferred. Keep trials and crops private.
+* [US MedlinePlus amlodipine](https://medlineplus.gov/druginfo/meds/a692044.html) and [telmisartan](https://medlineplus.gov/druginfo/meds/a601249.html) supplement NHM uses with selected adverse effects and precautions. Generic-level only.
+* [Torque Ferimac-XT](https://frontend.torquepharma.com/ferimac-xt) describes an Indian iron/folic-acid combination. Its limited examples are labeled as relating to that combination. They do not establish a prescription's exact product, dose, price or other formulations. Clinical summaries are manually extracted, unverified by a clinician. No bulk import. Publisher revisions unavailable.

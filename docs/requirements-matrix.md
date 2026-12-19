@@ -42,3 +42,13 @@ Baseline checked on develop at 6eb166a against the original report, easha.docx a
 | Readiness, evidence, exclusion, sign-in preservation and separate user choices | Partial, live browser verification blocked | prescription/workspace.py, web/app.js, browser/reader.spec.cjs |
 | Training integrity and independent evaluation | Partial, no representative cohort | scripts/annotation_audit.py, train_expanded_ocr.py, calibrate.py, run_pages.py, page_metrics.py, tests/test_study.py |
 | National coverage, new OCR and trained detector | Blocked on authorized releases, annotations and compute | docs/sources.md, MODEL_CARD.md |
+
+### 19 December • character and instruction review
+
+| Requirement | Status | Evidence and limits |
+| --- | --- | --- |
+| Character training | Implemented experiment, rejected for serving | scripts/train_characters.py, scripts/inspect_characters.py and docs/character-trial.json. CPU Colab run and fresh-process reload. No independently labeled character boxes. |
+| Letter-level spelling review | Implemented | prescription/catalog.py uses the catalog shortlist, then at most two Levenshtein edits. No arbitrary permutations. web/app.js shows an unconfirmed preview when available. |
+| Uses, effects, precautions, references | Partial | data/medicines.csv and local SQLite notes for selected ingredients. Product-specific scope retained. No new price observations. |
+| Strength, continuation and instruction review | Partial | prescription/pages.py, prescription/workspace.py and web/app.js. Numbered layouts only for automatic neighboring strips. Recognition can miss decimals, doses and instructions. Manual entry and source review remain required. |
+| Live browser test after restart | Blocked | Playwright replay verified candidate details and timing. Original server process still lacks the instruction endpoint. |

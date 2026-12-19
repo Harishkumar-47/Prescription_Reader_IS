@@ -1,4 +1,4 @@
-medicine_name,generic_name,ingredients,uses,dosage,precautions,source
+medicine_name,generic_name,ingredients,uses,dosage,precautions,source,scope,common_effects,serious_effects
 Ace,Paracetamol,,Relief of pain and fever.,,,https://www.squarepharma.com.bd/product-details.php?pid=147 | https://www.nhs.uk/medicines/paracetamol-for-adults/
 Aceta,Paracetamol,,Relief of pain and fever.,,,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md | https://www.nhs.uk/medicines/paracetamol-for-adults/
 Alatrol,Cetirizine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1 | https://www.nhs.uk/medicines/cetirizine/about-cetirizine/
@@ -81,10 +81,10 @@ Paracetamol,Paracetamol,,Relief of pain and fever.,,,https://www.nhs.uk/medicine
 Dolo 650,Paracetamol,,Relief of pain and fever.,,,https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5 | https://www.nhs.uk/medicines/paracetamol-for-adults/
 Crocin,Paracetamol,,Relief of pain and fever.,,,https://www.crocin.com/content/dam/cf-consumer-healthcare/panadol/en_in/adult/productshots/pdfs/Crocin-650-mg-Product-Info.pdf
 Calpol,Paracetamol,,Relief of pain and fever.,,,https://india-pharma.gsk.com/media/3g4mchgd/calpol-tablets-oral-suspension-and-paediatric-drops.pdf
-Amlodipine,Amlodipine,,Used in the management of high blood pressure.,,,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80
-Telmisartan,Telmisartan,,Used in the management of high blood pressure.,,,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80
+Amlodipine,Amlodipine,,Used in the management of high blood pressure.,,Tell your clinician about pregnancy or plans for pregnancy.,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80 | https://medlineplus.gov/druginfo/meds/a692044.html,Generic reference · India NHM and US MedlinePlus,Ankle swelling or dizziness.,More frequent or severe chest pain needs urgent medical attention.
+Telmisartan,Telmisartan,,Used in the management of high blood pressure.,,Avoid in pregnancy. Contact a clinician immediately if pregnancy occurs.,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80 | https://medlineplus.gov/druginfo/meds/a601249.html,Generic reference · India NHM and US MedlinePlus,Diarrhea or dizziness.,Face or throat swelling requires urgent medical attention.
 Chlorthalidone,Chlorthalidone,,Used in the management of high blood pressure.,,,https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80
-Ferrous Ascorbate,Ferrous Ascorbate,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
+Ferrous Ascorbate,Ferrous Ascorbate,,Iron compound. An iron and folic acid combination is used for iron deficiency anaemia.,,Oral iron can aggravate ulcers and inflammatory bowel conditions.,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp | https://frontend.torquepharma.com/ferimac-xt,Ingredient reference only. Effects and precautions below refer to the manufacturer’s Ferimac-XT iron and folic acid combination. The prescribed product is unconfirmed.,"Nausea, constipation or stomach upset.",
 Folic Acid,Folic Acid,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
 Ferrous Sulphate,Ferrous Sulphate,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp
 Methylcobalamin,Methylcobalamin,,,,,https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp

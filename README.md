@@ -307,3 +307,33 @@ This compares greedy and three-beam decoding on the same encoder features.
 It prints raw OCR, direct catalog candidates and separate practice group scores.
 The six rendered controls probe unrelated text. This bypasses page segmentation
 and the second crop check. It is unsuitable for estimating deployment accuracy.
+
+### Character experiment and checking nearby text
+
+The default reader remains the installed TrOCR model. For a numbered list with
+a separate quantity column, it proposes a name crop first and checks nearby
+strips separately for written instructions. Check every source line. A nearby
+line may refer to a different ingredient or entry. A strength is not a dose.
+The three-slot timing display is a tentative transcription aid only. Use
+**Update instructions** to record what is written without changing the name.
+Clearing this field restores the original OCR display. Spelling suggestions
+are review-only and are not saved as confirmed products. Review the letter
+changes and source before copying a spelling.
+
+For the CPU character experiment in an environment with PyTorch, Pillow,
+NumPy and KaggleHub, run from the project root.
+
+```bash
+.venv/bin/python scripts/train_characters.py --epochs 12
+.venv/bin/python scripts/train_characters.py --resume --epochs 24
+.venv/bin/python scripts/inspect_characters.py
+```
+
+Use a fresh output directory for a new experiment. The last command reloads
+the selected checkpoint, verifies the manifest and validation count, then
+writes approximate character crops under `character_trial/letter_review/`.
+Each interval uses the midpoints between successive CTC emissions on an
+exactly transcribed training word. Cursive letters often overlap. These are
+unreviewed proposals and must never be imported as verified letter labels.
+No training images or letter crops should be committed. The recognizer
+cannot output digits and must not be used for strength or scheduling.

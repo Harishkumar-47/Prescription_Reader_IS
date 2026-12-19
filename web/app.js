@@ -108,6 +108,13 @@ $("sample").onclick=async()=>{
 };
 // Keep the raw proposals intact. Only group a close, indented continuation
 // under a form-bearing line in the same column. Never infer a dose from OCR.
+function observations(row){
+  const fields=row.fields||{};
+  const labels={strength:"Strength",dose:"Dose",duration:"Duration",time_of_day:"Time",meal_instruction:"Meals",route:"Route"};
+  const nearby=row.nearby_generic?["Nearby ingredient · "+row.nearby_generic+" · check association"]:[];
+  if(row.unresolved_strength)nearby.push("Strength unclear");
+  return [...nearby,...Object.entries(labels).filter(([k])=>fields[k]?.length).map(([k,v])=>v+" · "+fields[k].join(", ")),timing(row)].filter(Boolean);
+}
 function timing(row){
   const readings=row.correctedFrequency??row.fields?.frequency??[];
   if(readings.length!==1)return "";
@@ -188,6 +195,17 @@ inputs.forEach(f=>f.oninput=()=>{selection=Object.fromEntries(coords.map((k,i)=>
 $("manual").onclick=()=>{editing=null;$("nameOnly").checked=false;select({x:0,y:0,w:canvas.width,h:canvas.height})};
 $("clear").onclick=()=>show(index);
 $("cancel").onclick=stop;
+async function readContext(item,signal){
+  const c=pages[item.page-1].c,box=item.box;
+  const context=(box.context||[]).map(({x,y,w,h})=>{
+    const strip=document.createElement("canvas");strip.width=w;strip.height=h;
+    strip.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
+    return jpeg(strip);
+  });
+  const result=await api("/api/context",{context},signal);
+  signal.throwIfAborted();
+  if(items.includes(item))item.context_readings=result.lines;
+}
 async function read(i,box,source,signal){
   const {c,words,rotation}=pages[i],{x,y,w,h}=box.word||box;
   if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>c.width||y+h>c.height)throw Error("Keep the crop within the page.");
@@ -220,7 +238,7 @@ $("analyze").onclick=()=>work(async signal=>{
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
-      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection);
+      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
       for(const [n,box] of regions.entries()){
         if([...items,...excluded].some(r=>r.page===i+1&&(overlaps(r.box,box)||overlaps(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
@@ -229,6 +247,12 @@ $("analyze").onclick=()=>work(async signal=>{
         cards();draw();
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
+  }
+  const nearby=items.filter(row=>row.box?.context?.length&&!row.context_readings);
+  for(const [i,row] of nearby.entries()){
+    msg("Checking strengths and directions · item "+(i+1)+" of "+nearby.length);
+    try{await readContext(row,signal);cards()}
+    catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
   msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region."].join(" "));
 });
@@ -256,10 +280,14 @@ function priceLabels(prices){
   });
 }
 function saveable({item}){
+  if(spellingPreview(item))return false;
   return medicineEvidence(item) || !!item.correction;
 }
+function spellingPreview(row){
+  return !row.correction && !row.candidate && row.suggestion && row.suggestion_info && row.spelling_edits?.length;
+}
 function medicineEvidence(row){
-  return row.kind!=="schedule" && !!(row.selection || row.product || row.information ||
+  return row.kind!=="schedule" && !!(spellingPreview(row) || row.selection || row.product || row.information ||
     row.options?.length || (!row.correction && row.candidate));
 }
 const cardButtons=new Map();
@@ -288,10 +316,17 @@ function cards(){
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||"Review region "+(n+1));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||"Review region "+(n+1));
     preview(b,row);
-    if(row.box?.word)el(b,"span",row.box.multiple_words?"Name fragment · check for additional ingredients":"Word only · check the rest of this line");
+    if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(timing(row))el(b,"span",timing(row));
+    if(row.user_instruction){
+      el(b,"span","Your instruction transcription · "+row.user_instruction.text);
+      if(timing(row.user_instruction))el(b,"span",timing(row.user_instruction));
+    }else if(row.context_readings?.length){
+      const fields=row.context_readings.flatMap(ctx=>observations(ctx));
+      el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
+    }
     if(!matched){
       if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
       else if(row.error)el(b,"span",row.error);
@@ -313,13 +348,13 @@ function cards(){
     }
     if(row.kind==="schedule")return;
     if(row.selection)el(b,"span","Your choice · unverified · "+row.product.identity.brand+" "+row.product.identity.strength+" "+row.product.identity.form);
-    if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+    if(row.suggestion&&!spellingPreview(row))el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
     if(row.reason==="no compatible formulation")el(b,"span","Conflicting details · check strength, form and route");
     if(row.reason==="ingredient only"&&!row.selection)el(b,"span","Ingredient found · brand unconfirmed");
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
     if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
-    const observed=[row.fields.strength,row.fields.form].filter(Boolean).join(" · ");
+    const observed=[row.fields.form,...observations(row).filter(v=>v!==timing(row))].filter(Boolean).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction&&!row.selection&&!row.information&&!row.suggestion)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
     if(!row.correction||row.selection||row.information){
@@ -332,7 +367,7 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
     }
   });
 }
@@ -342,14 +377,21 @@ function link(parent,url,label){
 }
 function details(row,n){
   active=row;show(row.page-1);cards();
-  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||"Check this region";
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=row.correction||row.candidate||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
   if(row.box?.word){
     el(evidence,"strong","Word sent to the reader");
     preview(evidence,{page:row.page,box:row.box.word});
-    el(evidence,"p","The strength and instructions were not read. Check the full line before choosing a product.");
+    if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
+    else el(evidence,"strong","Nearby lines · check that they belong to this entry");
+    for(const [i,ctx] of (row.context_readings||[]).entries()){
+      const box=row.box.context?.[i];
+      if(box)preview(evidence,{page:row.page,box});
+      el(evidence,"p","Unverified text · "+(ctx.raw_text||"Unreadable"));
+      for(const line of observations(ctx))el(evidence,"div",line+" (check)");
+    }
   }
   if(timing(row))el(evidence,"p",timing(row));
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
@@ -391,10 +433,30 @@ function details(row,n){
       cards();d.close();
     });
   }
+  if(row.kind!=="schedule"){
+    const direction=field(f,"Written instructions · transcribe only what you see","text",row.user_instruction?.text||"");
+    direction.maxLength=256;
+    button(f,"Update instructions",async()=>{
+      const text=direction.value.trim();
+      const checked=text?await lookup("/api/instruction",{text}):null;
+      if(text&&!checked)return;
+      row.user_instruction=checked;
+      cards();details(row,n);
+    });
+    if(row.user_instruction){
+      el(f,"p","Your transcription · verify against the original");
+      for(const line of observations(row.user_instruction))el(f,"p",line);
+    }
+  }
   const fix=field(f,"Correct transcription","text",row.correction||"");
   fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
   if(row.suggestion&&row.proposed_text){
+    for(const edit of row.spelling_edits||[]){
+      const change=edit.operation==="delete"?"remove "+edit.before:
+        edit.operation==="insert"?"insert "+edit.after:edit.before+" → "+edit.after;
+      el(f,"p","Possible edit at character "+edit.position+" · "+change);
+    }
     el(f,"p","Similar spelling only. Compare the original crop before correcting.");
     button(f,"Copy spelling · "+row.suggestion,()=>{
       fix.value=row.proposed_text;fix.oninput();fix.focus();
@@ -410,14 +472,15 @@ function details(row,n){
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
       information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
-      reason:result.reason,suggestion:result.suggestion,proposed_text:result.proposed_text});
+      reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
   if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
   }else if(!row.correction||row.selection||row.information){
-    const id=row.product?.identity||{},info=row.product?.clinical||row.information||{};
-    el(f,"h3",row.selection?"Your product choice · unverified":"General information · selected facts only");
+    const id=row.product?.identity||{},info=row.product?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{};
+    el(f,"h3",spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    if(info.scope)el(f,"p",info.scope);
     const missing=[];
     for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":composition(row),"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
       if(!value){missing.push(label);continue}
@@ -432,7 +495,7 @@ function details(row,n){
     const seen=new Set();
     for(const s of Object.values(row.product?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
     for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
-      if(URL.canParse(url))link(f,url,"Legacy reference · date unavailable · "+new URL(url).hostname);
+      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
     }
   }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
@@ -502,6 +565,8 @@ async function init(){
       if(doctor)el(block,"p",doctor.name+" · "+doctor.clinic);
       for(const i of r.items){
         const e=i.evidence;
+        for(const line of e.context_readings||[])el(block,"p","Nearby text · unverified · "+(line.raw_text||"Unreadable"));
+        if(e.user_instruction)el(block,"p","Your instruction transcription · "+e.user_instruction.text);
         for(const note of e.possibleInstructions||[])el(block,"p","Possible instructions · unverified OCR · "+(note.raw_text||"Unreadable"));
         el(block,"p","Page "+e.page+" · "+(e.raw_text||"Unreadable")+" · "+e.status);
         for(const change of i.changes)el(block,"p","User correction · "+change.label+" · "+change.created+" UTC");

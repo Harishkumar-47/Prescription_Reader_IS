@@ -269,11 +269,13 @@ def test_history_keeps_possible_instructions_out_of_dose(app):
         return accounts.account(app.store,token,action,data)
     token=call("", "register", username="reviewer", password="sample-local-password")["cookie"]
     note={"raw_text":"uncertain marks","box":{"x":40,"y":60,"w":80,"h":25}}
-    item=dict(raw_text="Tablet example",fields={},possibleInstructions=[note])
+    item=dict(raw_text="Tablet example",fields={},possibleInstructions=[note],context_readings=[note],user_instruction={"text":"1-0-0"})
     call(token,"save",consent=True,items=[item])
     saved=call(token,"history")["records"][0]["items"]
     assert len(saved)==1
     assert saved[0]["evidence"]["possibleInstructions"]==[note]
+    assert saved[0]["evidence"]["context_readings"]==[note]
+    assert saved[0]["evidence"]["user_instruction"]=={"text":"1-0-0","review_required":True}
     assert saved[0]["evidence"]["fields"]=={}
     with pytest.raises(ValueError):
         call(token,"save",consent=True,items=[dict(item,possibleInstructions="invalid")])
@@ -572,3 +574,73 @@ def test_generic_names_are_never_product_confirmation(app):
         assert row["candidate"] is None and row["suggestion"]==target
         assert not row["product"] and not row["information"]
     assert not catalog.resolve(app.store,app.matcher,"Ferrous")["candidate"]
+
+
+def test_character_suggestion_is_review_only(app):
+    result=catalog.resolve(app.store,app.matcher,"Ferrous Ascoribate")
+    assert result["candidate"] is None and not result["product"]
+    assert result["spelling_edits"]==[dict(operation="delete",position=14,before="i",after="")]
+    info=result["suggestion_info"]
+    assert "Ferimac-XT" in info["scope"] and "torquepharma" in info["information_source"]
+    assert "combination" in info["uses"] and info["common_effects"]
+    assert not catalog.resolve(app.store,app.matcher,"Ferrous Ascoribate 200 mg").get("suggestion_info")
+
+
+def test_context_is_separate_and_retains_raw(app):
+    im=Image.new("RGB",(180,50),"white")
+    ImageDraw.Draw(im).text((4,5),"Letters",font_size=32,fill="black")
+    encoded=pages.encoded(im)
+    seq=iter(["5 mg","Take 1 tablet once daily","1-0-0","after breakfast"])
+    app.recognizer.predict_images=lambda chips:[next(seq)]
+    rows=app.workspace.instructions([encoded]*4)
+    assert rows[0]["fields"]=={"strength":["5 mg"]}
+    assert rows[1]["fields"]=={"dose":["1 tablet"],"frequency":["once daily"]}
+    assert rows[2]["fields"]=={"frequency":["1-0-0"]}
+    assert rows[3]["fields"]=={"meal_instruction":["after breakfast"]}
+    assert all(row["review_required"] and "candidate" not in row for row in rows)
+    with pytest.raises(ValueError):
+        app.workspace.instructions([encoded]*5)
+
+
+def test_numbered_context_crops_exclude_quantity_column():
+    im=Image.new("RGB",(800,1060),"white")
+    draw=ImageDraw.Draw(im)
+    for y in (200,460,720):
+        for x,text in [(60,"2)"),(135,"Example"),(340,"10 mg"),(640,"Qty 30")]:
+            draw.text((x,y),text,fill="black",font_size=32)
+        draw.text((135,y+65),"1-0-0",font_size=30,fill="black")
+    rows=pages.numbered_regions(im)
+    assert len(rows)==3
+    for row in rows:
+        assert [a["kind"] for a in row["context"]]==["inline","below"]
+        assert all(a["x"]+a["w"]<640 for a in row["context"])
+
+
+def test_instruction_entry_does_not_call_medicine_matcher(app):
+    text="1 tablet 1-0-0 after food for 7 days"
+    row=app.workspace.dispatch("/api/instruction",{"text":text},"")
+    assert row["review_required"] and row["text"]==text and "candidate" not in row
+    assert row["fields"]==dict(dose=["1 tablet"],frequency=["1-0-0"],meal_instruction=["after food"],duration=["7 days"])
+    assert "dose" not in app.workspace.instruction_fields("120 mg/5 ml")
+    with pytest.raises(ValueError):
+        app.workspace.dispatch("/api/instruction",{"text":""},"")
+
+
+def test_nearby_generic_keeps_uncertain_number_unresolved(app):
+    line=app.workspace.annotate_context("Folic Acid 5 5 m g")
+    assert line["nearby_generic"]=="Folic Acid" and line["unresolved_strength"]
+    assert "strength" not in line["fields"] and "candidate" not in line
+    assert app.workspace.annotate_context("Folic Acid 1.5 mg")["fields"]["strength"]==["1.5 mg"]
+    for raw in ("Take 1 tablet","Folic Acix 1.5 mg","Dolo 650 mg"):
+        assert "nearby_generic" not in app.workspace.annotate_context(raw)
+
+
+@pytest.mark.parametrize("raw",["A 0 mg","1 5 mg","1. 5 mg","0 mg/5 ml","0 tablet","1,5 mg"])
+def test_zero_or_broken_number_is_unresolved(app,raw):
+    fields=app.workspace.instruction_fields(raw)
+    assert not fields.get("strength") and not fields.get("dose")
+
+
+def test_valid_fraction_and_schedule(app):
+    assert app.workspace.instruction_fields("0.5 mg 1-0-0 7 days")=={
+        "strength":["0.5 mg"],"frequency":["1-0-0"],"duration":["7 days"]}

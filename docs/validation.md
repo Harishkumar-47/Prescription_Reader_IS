@@ -132,3 +132,24 @@ scripts.run_pages.analyze. In a separate Chromium tab, replay of those actual
 readings with the new resolver verified two suggestion cards and a sourced
 Telmisartan drawer. The live server still used the earlier layout code.
 224 pytest checks and Node smoke checks passed.
+
+### 19 December • letter and direction follow-up
+
+See MODEL_CARD.md and docs/character-trial.json for the rejected CTC experiment.
+An updated epoch3 diagnostic used the actual Chromium JPEG captured from the
+public demo. Numbered crops were run through the local Python application,
+including neighboring text. Ferrous Ascoribate generated an optional deletion
+at character 14, giving Ferrous Ascorbate. Nearby text contained 100mg and
+Folic Acid, followed by an unreliable number. On the second item the model
+returned A 0 mg. Zero strengths and split numbers are now unresolved. A
+regression also caught a leading decimal being interpreted as a list marker.
+No catalog strength was inserted. These are inspected regression examples.
+
+Playwright replayed actual OCR and new local catalog results in a separate
+Chromium tab. It verified a labeled Ferrous Ascorbate suggestion, adjacent
+Folic Acid, the spelling edit, the example combination effects and the Torque
+link. Replaying the new instruction parser response for a manually entered
+1-0-0 displayed the tentative three-slot interpretation. This is not a live
+end-to-end pass on the new backend. The running server returned 404 on
+/api/instruction. The full Python suite passed 238 checks with two SWIG
+warnings. Node smoke checks passed. The browser spec was syntax checked.

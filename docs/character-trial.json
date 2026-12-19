@@ -1,0 +1,140 @@
+{
+  "seen_correct": 271,
+  "seen_total": 756,
+  "selected": 23,
+  "proposal_count": 17640,
+  "sha256": "0d957fc312e2a150e1ad321a274c1cf63cc35181d8a2d7e75bd580523a198cef",
+  "dataset": "mamun1113/doctors-handwritten-prescription-bd-dataset/versions/1",
+  "status": "experiment only, failed practice comparison",
+  "history": [
+    {
+      "epoch": 1,
+      "validation_correct": 0,
+      "total": 756
+    },
+    {
+      "epoch": 2,
+      "validation_correct": 0,
+      "total": 756
+    },
+    {
+      "epoch": 3,
+      "validation_correct": 0,
+      "total": 756
+    },
+    {
+      "epoch": 4,
+      "validation_correct": 0,
+      "total": 756
+    },
+    {
+      "epoch": 5,
+      "validation_correct": 3,
+      "total": 756
+    },
+    {
+      "epoch": 6,
+      "validation_correct": 21,
+      "total": 756
+    },
+    {
+      "epoch": 7,
+      "validation_correct": 56,
+      "total": 756
+    },
+    {
+      "epoch": 8,
+      "validation_correct": 97,
+      "total": 756
+    },
+    {
+      "epoch": 9,
+      "validation_correct": 100,
+      "total": 756
+    },
+    {
+      "epoch": 10,
+      "validation_correct": 155,
+      "total": 756
+    },
+    {
+      "epoch": 11,
+      "validation_correct": 171,
+      "total": 756
+    },
+    {
+      "epoch": 12,
+      "validation_correct": 154,
+      "total": 756
+    },
+    {
+      "epoch": 13,
+      "validation_correct": 184,
+      "total": 756
+    },
+    {
+      "epoch": 14,
+      "validation_correct": 208,
+      "total": 756
+    },
+    {
+      "epoch": 15,
+      "validation_correct": 204,
+      "total": 756
+    },
+    {
+      "epoch": 16,
+      "validation_correct": 203,
+      "total": 756
+    },
+    {
+      "epoch": 17,
+      "validation_correct": 232,
+      "total": 756
+    },
+    {
+      "epoch": 18,
+      "validation_correct": 246,
+      "total": 756
+    },
+    {
+      "epoch": 19,
+      "validation_correct": 263,
+      "total": 756
+    },
+    {
+      "epoch": 20,
+      "validation_correct": 251,
+      "total": 756
+    },
+    {
+      "epoch": 21,
+      "validation_correct": 268,
+      "total": 756
+    },
+    {
+      "epoch": 22,
+      "validation_correct": 231,
+      "total": 756
+    },
+    {
+      "epoch": 23,
+      "validation_correct": 271,
+      "total": 756
+    },
+    {
+      "epoch": 24,
+      "validation_correct": 262,
+      "total": 756
+    }
+  ],
+  "training_rows": 2903,
+  "validation_rows": 756,
+  "manifest_sha256": "6a6df6d02cdb4fa7288e65c0353ac711bf7cf1e99012b2c55297542567d19b51",
+  "archive_sha256": "17d57bbf4cb9ba243084bbcb3d8b5f9ba3d1d933f9192e007178255169ecd10f",
+  "practice_exact": {
+    "bilingual_crops": 0,
+    "rxhandbd": 0
+  },
+  "practice_count_per_group": 4
+}

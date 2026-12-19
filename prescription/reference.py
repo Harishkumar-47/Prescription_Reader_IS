@@ -4,7 +4,8 @@ import csv
 import unicodedata
 from pathlib import Path
 
-REFERENCE_FIELDS = ("medicine_name", "generic_name", "ingredients", "uses", "dosage", "precautions", "source")
+NOTE_FIELDS = ("scope","common_effects","serious_effects")
+REFERENCE_FIELDS = ("medicine_name", "generic_name", "ingredients", "uses", "dosage", "precautions", "source") + NOTE_FIELDS
 INFORMATION_FIELDS = ("ingredients", "uses", "dosage", "precautions")
 MISSING_GENERIC_VALUES = {"", "-", "n/a", "na", "nan", "none", "unknown"}
 
@@ -31,7 +32,7 @@ def load_reference(path):
             key = normalize_name(entry["medicine_name"])
             if not key or len(key) > 120:
                 raise ValueError(f"Invalid reference name at {path}:{number}")
-            if any(entry[field] for field in INFORMATION_FIELDS) and not entry["source"]:
+            if any(entry[field] for field in INFORMATION_FIELDS + NOTE_FIELDS) and not entry["source"]:
                 raise ValueError(f"Reference information needs a source at {path}:{number}")
             previous = entries.get(key)
             if previous and previous != entry:

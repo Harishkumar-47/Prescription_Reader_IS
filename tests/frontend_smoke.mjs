@@ -118,3 +118,25 @@ assert.equal(nodes.unmatched.hidden,false);
 assert.equal(vm.runInContext('reviewGroups(items).filter(saveable).length',ctx),1);
 assert.equal(vm.runInContext('items[0].correction="Checked";reviewGroups(items).filter(saveable).length',ctx),2);
 console.log("Unmatched text stays separate and recoverable");
+vm.runInContext(`
+  pages=[];
+  items=[{status:"needs review",page:1,raw_text:"Amodipine",fields:{},suggestion:"Amlodipine",proposed_text:"Amlodipine",
+    spelling_edits:[{operation:"insert",position:3,after:"l"}],
+    suggestion_info:{uses:"Example use",common_effects:"Example effect",name_source:"https://example.org/demo"},
+    context_readings:[{raw_text:"1-0-0",fields:{frequency:["1-0-0"]}}]}];
+  cards();details(items[0],0);
+`,ctx);
+assert.equal(nodes.cards.children.length,1);
+assert.match(nodes.title.textContent,/Possible spelling · Amlodipine/);
+assert.ok(nodes.cards.children[0].children.some(x=>x.textContent.includes("morning 1")));
+assert.ok(nodes.facts.children.some(x=>x.textContent==="Example effect"));
+assert.ok(nodes.facts.children.some(x=>x.textContent.includes("insert l")));
+assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
+ctx.fetch=async(url,options)=>{
+  assert.equal(url,"/api/context");
+  assert.deepEqual(JSON.parse(options.body).context,["fixture"]);
+  return {ok:true,json:async()=>({lines:[{raw_text:"1-0-0",fields:{frequency:["1-0-0"]}}]})};
+};
+await vm.runInContext('pages=[{c:{width:300,height:100}}];items=[{box:{context:[{x:15,y:40,w:110,h:35}]},page:1}];readContext(items[0],AbortSignal.timeout(2000))',ctx);
+assert.deepEqual(drawn,[15,40,110,35]);
+assert.match(vm.runInContext('timing(items[0].context_readings[0])',ctx),/morning 1/);

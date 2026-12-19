@@ -206,7 +206,8 @@ def numbered_regions(im):
     ink[:,:w//60]=False
     ink[:,-w//60:]=False
     result=[]
-    for top,end in bands(ink.sum(1),max(4,w//128),max(2,w//250)):
+    rows=bands(ink.sum(1),max(4,w//128),max(2,w//250))
+    for top,end in rows:
         height=end-top
         if not w*.018<=height<=w*.075:
             continue
@@ -239,6 +240,30 @@ def numbered_regions(im):
             return []
     if any(v['y']-u['y']<2*u['h'] for u,v in zip(result,result[1:])):
         return []
+    # Preserve nearby evidence separately. Never send directions or the right
+    # quantity column through medicine matching.
+    for i,entry in enumerate(result):
+        word=entry["word"]
+        h0=word["h"]
+        edge=min(result[i+1]["y"] if i+1<len(result) else h,word["y"]+int(4*h0))
+        evidence=[]
+        for top,end in rows:
+            if top<word["y"] or end>edge or end-top<.28*h0:
+                continue
+            same=top<word["y"]+h0
+            left=word["x"]+word["w"] if same else max(0,word["x"]-h0//3)
+            right=int(.73*w)
+            spans=bands(ink[top:end,left:right].sum(0),max(1,w//512),max(2,w//90))
+            if not spans or (not same and spans[0][0]>1.8*h0):
+                continue
+            pad=max(2,h0//12)
+            x=max(left,left+spans[0][0]-pad)
+            y=max(0,top-pad)
+            evidence.append(dict(x=x,y=y,w=min(right,left+spans[-1][1]+pad)-x,
+                                 h=min(h,end+pad)-y,kind="inline" if same else "below"))
+            if len(evidence)==4:
+                break
+        entry["context"]=evidence
     return result
 
 

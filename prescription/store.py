@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
-from prescription.reference import INFORMATION_FIELDS, normalize_name
+from prescription.reference import NOTE_FIELDS, INFORMATION_FIELDS, normalize_name
 
 
 class Store:
@@ -24,6 +24,7 @@ class Store:
             if "result_json" not in {row[1] for row in db.execute("PRAGMA table_info(predictions)")}:
                 db.execute("ALTER TABLE predictions ADD COLUMN result_json TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS medicine_reference (name_key TEXT PRIMARY KEY, name TEXT NOT NULL, generic_name TEXT NOT NULL, source TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS reference_notes(name_key TEXT PRIMARY KEY, notes TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS medicine_information (name_key TEXT PRIMARY KEY, ingredients TEXT NOT NULL, uses TEXT NOT NULL, dosage TEXT NOT NULL, precautions TEXT NOT NULL, source TEXT NOT NULL)")
             db.executemany("INSERT OR IGNORE INTO medicines VALUES (?, ?)", [(n, n.casefold()) for n in medicine_names])
 
@@ -52,11 +53,15 @@ class Store:
         with self.connect() as db:
             if replace:
                 db.execute("DELETE FROM medicine_information")
+            db.execute("DELETE FROM reference_notes")
             db.execute("DELETE FROM medicine_reference")
             for entry in entries:
                 key = normalize_name(entry["medicine_name"])
                 db.execute("INSERT INTO medicine_reference VALUES (?, ?, ?, ?)",
                            (key, entry["medicine_name"], entry["generic_name"], entry["source"]))
+                notes={k:entry[k] for k in NOTE_FIELDS if entry.get(k)}
+                if notes:
+                    db.execute("INSERT INTO reference_notes VALUES (?,?)",(key,json.dumps(notes)))
                 if any(entry[field] for field in INFORMATION_FIELDS):
                     db.execute("INSERT INTO medicine_information VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO UPDATE SET ingredients=excluded.ingredients, uses=excluded.uses, dosage=excluded.dosage, precautions=excluded.precautions, source=excluded.source",
                                (key, *(entry[field] for field in INFORMATION_FIELDS), entry["source"]))
@@ -64,7 +69,7 @@ class Store:
     def reference_entries(self):
         with self.connect() as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute("SELECT name, generic_name, source FROM medicine_reference ORDER BY name_key")]
+            return [dict(row) for row in db.execute("SELECT name, generic_name, source, notes FROM medicine_reference LEFT JOIN reference_notes USING(name_key) ORDER BY name_key")]
 
     def lookup_information(self, name):
         """Stage 4 is an exact SQL lookup. OCR text is never used to generate facts."""
@@ -72,7 +77,7 @@ class Store:
             return None
         with self.connect() as db:
             db.row_factory = sqlite3.Row
-            row = db.execute("SELECT r.name, r.generic_name, r.source AS name_source, i.ingredients, i.uses, i.dosage, i.precautions, i.source AS information_source FROM medicine_reference r LEFT JOIN medicine_information i USING(name_key) WHERE r.name_key=?", (normalize_name(name),)).fetchone()
+            row = db.execute("SELECT n.notes, r.name, r.generic_name, r.source AS name_source, i.ingredients, i.uses, i.dosage, i.precautions, i.source AS information_source FROM medicine_reference r LEFT JOIN reference_notes n USING(name_key) LEFT JOIN medicine_information i USING(name_key) WHERE r.name_key=?", (normalize_name(name),)).fetchone()
             if row and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source'").fetchone():
                 urls=set((row["name_source"] or "").split(" | ")+(row["information_source"] or "").split(" | "))
                 for meta,enabled in db.execute("SELECT metadata,enabled FROM source"):
@@ -84,6 +89,8 @@ class Store:
         if row is None:
             return None
         result = {field: row[field] for field in INFORMATION_FIELDS if row[field]}
+        if row["notes"]:
+            result.update(json.loads(row["notes"]))
         if row["generic_name"]:
             result["generic_name"] = row["generic_name"]
             result["name_source"] = row["name_source"]

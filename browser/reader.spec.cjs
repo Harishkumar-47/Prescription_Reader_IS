@@ -193,3 +193,33 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   await expect(card).not.toContainText('manufacturer lists');
   await expect(card).not.toContainText('Your choice');
 });
+
+test('mocked name and context remain distinct from manual timing review',async({page})=>{
+  test.skip(real,'Controlled OCR only');
+  const box={x:0,y:0,w:100,h:24,word:{x:1,y:1,w:60,h:20},
+             context:[{x:65,y:1,w:30,h:20,kind:'inline'}]};
+  await page.route('**/api/locate',r=>r.fulfill({json:{regions:[box],mode:'list words'}}));
+  await page.route('**/api/read',r=>r.fulfill({json:{
+    raw_text:'Amodipine',suggestion:'Amlodipine',proposed_text:'Amlodipine',status:'needs review',fields:{},
+    spelling_edits:[{operation:'insert',position:3,after:'l'}],
+    suggestion_info:{uses:'Fixture summary',name_source:'https://example.org/demo'}
+  }}));
+  await page.route('**/api/context',r=>r.fulfill({json:{
+    lines:[{raw_text:'5 mg',fields:{strength:['5 mg']}}]
+  }}));
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#analyze').click();
+  const card=page.locator('#cards .card');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('Possible spelling · Amlodipine');
+  await expect(card).toContainText('Strength · 5 mg');
+  await card.click();
+  await expect(page.locator('#detail')).toContainText('insert l');
+  await expect(page.locator('#detail a[href="https://example.org/demo"]')).toBeVisible();
+  await page.getByLabel(/Written instructions/).fill('1-0-0');
+  await page.getByRole('button',{name:'Update instructions'}).click();
+  await expect(page.locator('#detail')).toContainText('morning 1');
+  await expect(page.locator('#detail')).toContainText('Amodipine');
+  await expect(page.locator('#detail')).toContainText('spelling unconfirmed');
+});

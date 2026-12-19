@@ -154,8 +154,9 @@ def products(store):
 PATTERNS = {
     "strength": r"(?<![\d.])\d+(?:\.\d+)?\s*(?:mg|mcg|g|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?(?!\w)",
     "dose": r"\b\d+(?:\.\d+)?\s*(?:tablets?|tabs?|capsules?|caps?|ml|drops?|tsp|teaspoons?)\b",
-    "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
+    "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|once daily|twice daily|daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
+    "time_of_day":r"\b(?:morning|afternoon|evening|night|bedtime)\b",
     "meal_instruction":r"\b(?:before|after|with) (?:food|meals?|breakfast|lunch|dinner)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
     "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection)\b",
@@ -189,7 +190,7 @@ def canonical(value):
 
 
 def parse(raw):
-    text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*", "", " ".join(raw.split()))
+    text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*(?=[A-Za-z])", "", " ".join(raw.split()))
     text=re.sub(r"^[-–•]\s+", "", text)
     text=re.sub(r"^T\.\s+(?=[A-Za-z])", "Tab. ", text,flags=re.I)
     # A bare three-digit suffix before "tablet" is ambiguous. Retain the
@@ -199,6 +200,13 @@ def parse(raw):
     for key,pattern in PATTERNS.items():
         for match in re.finditer(pattern,text,re.I):
             start,end=match.span()
+            if key in {"strength","dose","duration"}:
+                # Keep a malformed number in the unresolved text. Never read
+                # the last digit of a split decimal or the denominator as dose.
+                if (any(not n.strip("0.") for n in re.findall(NUMBER,match.group()))
+                        or re.search(r"(?:(?<![\w–—-])\d+[.,]?\s+|[/]\s*|\d[,.]\s*|(?<!\w)-)$",text[:start])
+                        ):
+                    continue
             if key=="dose" and re.fullmatch(r"\d{3,}\s*(?:tablets?|tabs?|capsules?|caps?)",match.group(),re.I):
                 continue
             # Only consume a duration separator after an explicit schedule.
@@ -268,7 +276,16 @@ def comparison(store, matcher, active, name, fields, raw):
     edited,count=re.subn(pattern,lambda _:target,raw,flags=re.I)
     if count!=1:
         return {}
-    return dict(suggestion=target,proposed_text=edited,status="needs review",reason="similar spelling only")
+    from rapidfuzz.distance import Levenshtein
+    edits=Levenshtein.editops(name.casefold(),target.casefold())
+    if len(edits)>2:
+        return {}
+    changes=[dict(operation=op.tag,position=op.src_pos+1,
+                  before=name[op.src_pos:op.src_pos+1] if op.tag!="insert" else "",
+                  after=target[op.dest_pos:op.dest_pos+1] if op.tag!="delete" else "") for op in edits]
+    preview=store.lookup_information(target) if not fields and not linked else None
+    return dict(suggestion=target,proposed_text=edited,status="needs review",reason="similar spelling only",
+                spelling_edits=changes,suggestion_info=preview)
 
 
 def resolve(store, matcher, raw):

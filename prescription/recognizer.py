@@ -46,6 +46,17 @@ class Recognizer:
                 image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
             raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
+        prediction=self.predict_images([image])[0]
+        png = io.BytesIO()
+        image.save(png, format="PNG")
+        return prediction, png.getvalue()
+
+    def predict_images(self,images):
+        """Bounded internal batches of already validated instruction crops."""
+        import torch
+        from transformers import TrOCRProcessor, VisionEncoderDecoderModel
+        if not 1<=len(images)<=4:
+            raise ValueError("Expected one to four crops")
         with self.lock:
             if self.model is None:
                 weights=sorted(self.model_path.glob("*.safetensors"))
@@ -58,10 +69,7 @@ class Recognizer:
                 self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
                 self.model=model.to(self.device).eval()
                 self.digest=digest
-            pixels = self.processor(images=image, return_tensors="pt").pixel_values.to(self.device)
+            pixels = self.processor(images=images, return_tensors="pt").pixel_values.to(self.device)
             with torch.inference_mode():
                 generated = self.model.generate(pixels, max_new_tokens=32, num_beams=1, do_sample=False)
-            prediction = self.processor.batch_decode(generated, skip_special_tokens=True)[0].strip()
-        png = io.BytesIO()
-        image.save(png, format="PNG")
-        return prediction, png.getvalue()
+            return [t.strip() for t in self.processor.batch_decode(generated, skip_special_tokens=True)]

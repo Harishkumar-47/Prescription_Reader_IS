@@ -2,6 +2,7 @@
 from PIL import ImageOps
 import hashlib
 import threading
+import re
 from pathlib import Path
 
 from prescription import accounts, catalog, pages
@@ -38,6 +39,11 @@ class Workspace:
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
+        if path=="/api/instruction":
+            raw=payload.get("text")
+            if not isinstance(raw,str) or not raw.strip() or len(raw)>256:
+                raise ValueError("Enter up to 256 characters of written instructions.")
+            return {"text":raw,"fields":self.instruction_fields(raw),"review_required":True}
         if path in ("/api/product","/api/correction"):
             # Revalidate the requested variant against the current enabled catalog.
             raw=payload.get("text")
@@ -48,6 +54,7 @@ class Workspace:
                 # User text can narrow choices, never select a product automatically.
                 return {"options":row["options"],"catalog":catalog.snapshot(self.app.store),
                         "frequency":row["fields"].get("frequency",[]),"kind":row.get("kind"),
+                        "suggestion_info":row.get("suggestion_info"),"spelling_edits":row.get("spelling_edits",[]),
                         "suggestion":row.get("suggestion"),"proposed_text":row.get("proposed_text"),
                         "reason":row.get("reason"),"information":row.get("information")}
             pid=payload.get("id")
@@ -74,11 +81,16 @@ class Workspace:
                 return {"pages":pages.pages(value)}
             if path=="/api/locate":
                 return pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
+            if path=="/api/context":
+                return {"lines":self.instructions(payload.get("context"))}
             if path=="/api/read":
                 im=pages.image(pages.decode(value))
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
-                return self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True)
+                row=self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True)
+                if payload.get("context"):
+                    row["context_readings"]=self.instructions(payload["context"])
+                return row
             if path=="/api/recognize":
                 return self.app.pipeline.read_region(value,"handwriting_demo")
             if path=="/api/detect":
@@ -86,6 +98,57 @@ class Workspace:
             raise LookupError
         finally:
             self.processing.release()
+
+    @staticmethod
+    def instruction_fields(raw):
+        _,fields=catalog.parse(raw)
+        return {k:v for k,v in fields.items() if k in
+                ("strength","frequency","duration","dose","meal_instruction","route","time_of_day")}
+
+    def annotate_context(self,raw):
+        result={"raw_text":raw,"fields":self.instruction_fields(raw),"review_required":True}
+        if not result["fields"].get("strength") and re.search(r"\d\s*(?:m\s*g|mcg|g)\b",raw,re.I):
+            result["unresolved_strength"]=True
+        # A literal generic name before numbers is useful evidence even when
+        # the number is illegible. Do not match prefixes, brands or misspellings.
+        match=re.fullmatch(r"([A-Za-z][A-Za-z -]{4,}?)\s+(\d.*)",raw.strip())
+        if match:
+            label,tail=match.groups()
+            info=self.app.store.lookup_information(label)
+            if info and info.get("generic_name","").casefold()==label.casefold():
+                result["nearby_generic"]=info["generic_name"]
+                if not re.fullmatch(catalog.PATTERNS["strength"],tail,re.I):
+                    result["fields"].pop("strength",None)
+                    result["unresolved_strength"]=True
+        return result
+
+    def instructions(self,images):
+        """Read nearby evidence independently, without resolving any extra drugs."""
+        if not isinstance(images,list) or len(images)>4:
+            raise ValueError("At most four instruction lines")
+        reader=self.app.recognizer
+        evidence=[]
+        for value in images:
+            item={"raw_text":"","fields":{},"review_required":True}
+            evidence.append(item)
+            try:
+                im=pages.image(pages.decode(value))
+                if im.width*im.height>1000000 or pages.lacks_strokes(im):
+                    continue
+                raw=pages.schedule_marks(im)
+                if not raw:
+                    chips=pages.word_crops(im)
+                    if len(chips)>9:
+                        continue
+                    if hasattr(reader,"predict_images"):
+                        tokens=[t for j in range(0,len(chips),4) for t in reader.predict_images(chips[j:j+4])]
+                    else:
+                        tokens=[reader.predict(pages.encoded(chip))[0] for chip in chips]
+                    raw=" ".join(tokens)
+                item.update(self.annotate_context(raw))
+            except (ValueError, RuntimeError, OSError):
+                item["error"]="Check this line manually"
+        return evidence
 
     def read(self,value,pdf,im=None, *, name_only=False):
         if im is not None and pages.lacks_strokes(im):
@@ -130,7 +193,7 @@ class Workspace:
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
-                row.update(status="unreadable",suggestion=None,proposed_text=None,candidate=None,information=None,product=None,options=[],
+                row.update(status="unreadable",suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[])
         if row.get("product"):
             row["product_candidate"]=row["product"]["identity"]["id"]
