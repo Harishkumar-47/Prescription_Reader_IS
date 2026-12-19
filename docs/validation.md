@@ -65,3 +65,41 @@ The supplied screenshot yielded six groups before the spacing change and three a
 Used the screenshot's reduced page preview locally, masking the green interface outlines for layout diagnostics. The original prescription file was unavailable. On the cleaned JPEG preview the old fallback returned seven proposals, including two header fragments. The new list fallback returned four nonoverlapping row windows with four word crops, also after repeated JPEG encoding. The /api/pages → /api/locate → /api/read handlers ran directly with local epoch3, CPU, greedy word OCR. Readings in order were Ace, Tusq, Pain and Dalo. Only Tusq remained a family-level review candidate. No exact product resolved. This is inspected development evidence with no confirmed labels. No change to weights or claim of better OCR accuracy. The list heuristic can choose the wrong word or miss unmarked entries. Full-line scanning remains available.
 
 The local run passed 215 Python tests with two SWIG warnings. Node smoke checks verified crop coordinates and full-row preservation.
+
+### 19 December 2026 • medicine-only review and decoder comparison
+
+Development diagnostics on the local epoch3 preview, CPU, batch size two,
+RGB originals, shared encoder output, no sampling, maximum 32 new tokens.
+Reproduce using the README comparison command. The run used an equivalent
+temporary driver and the committed reporting function. No new training.
+Case-insensitive OCR scores were identical for greedy and three beams.
+
+| Previously seen development inputs | Exact | CER | WER | Direct catalog candidates |
+|---|---:|---:|---:|---:|
+| Four bilingual page crops | 1/4 | 36.84% | 80% | 1/4 |
+| Four RxHandBD practice crops | 4/4 | 0% | 0% | 2/4 |
+
+Both decoders read Ace for Azee, Dalo Gso for Dolo 650 and Pain for Pan.
+The resolver returned no candidate for those three readings. It also withheld two
+correct short practice readings. The background check passed all eight crops.
+These examples cannot establish generalization or full-page accuracy. The probe
+measures direct catalog resolution before secondary verification. No change to
+model weights, decoding policy or acceptance thresholds was justified.
+
+The four typed instruction regressions in test_instruction_words_stay_out_of_name
+extracted the intended name in 0/4 cases before and 4/4 after. The cases address
+meal phrases, teaspoon notation and duration separators after a frequency.
+This measures parsing given the text. Handwriting errors still affect the result.
+The smooth background and gradient test checks that OCR is never invoked on
+those two controls. The UI test keeps a header and follow-up text outside the
+candidate list and allows review.
+
+221 Python tests passed with two SWIG warnings. The additional decoder probe
+test passed separately. Node UI checks passed. Browser test syntax checked.
+Playwright extension connection timed out and standalone Chromium failed on
+restricted socket operations. Browser behavior remains unverified for this change.
+
+Both decoders yielded zero direct medicine candidates on six rendered text
+controls (patient header, return visit, blood pressure, follow-up, date and
+fluids). Some raw readings were wrong. These synthetic controls establish
+neither a real-page false-positive rate nor an improvement over earlier versions.
