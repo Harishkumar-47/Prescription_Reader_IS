@@ -14,10 +14,18 @@ jobs:
         with:
           node-version: '22'
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: |
+      - name: Install Python test dependencies
+        run: |
           python -m venv .venv
-          .venv/bin/python -m pip install pytest pillow rapidfuzz numpy
+          .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+          .venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run Python and frontend unit checks
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: |
           .venv/bin/python -m pytest -q
+          node tests/frontend_smoke.mjs
       - run: |
           npm install --no-save @playwright/test@1.56.1
           npx playwright install --with-deps chromium firefox
