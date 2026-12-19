@@ -452,3 +452,53 @@ def test_spelling_disagreement_withholds_edit(app):
     app.pipeline.verifier=SimpleNamespace(predict=lambda _:("Ketotaf",b""))
     row=app.workspace.read("","")
     assert not row["suggestion"] and not row["proposed_text"]
+
+
+def marked_page():
+    im=Image.new("RGB",(500,650),"white")
+    draw=ImageDraw.Draw(im)
+    draw.text((45,28),"Header",fill="#aaaaaa",font_size=20)
+    for y in (130,208,286,364):
+        draw.line((45,y,57,y),fill="black",width=3)
+        draw.text((78,y-17),"T.",fill="black",font_size=20)
+        draw.text((121,y-17),"Name",fill="black",font_size=20)
+        draw.text((215,y-17),"500 mg",fill="black",font_size=20)
+        draw.text((333,y+6),"1-0-0",fill="black",font_size=16)
+    # A trailing pen stroke joins consecutive entries on the right.
+    draw.line((385,284,391,376),fill="black",width=2)
+    draw.text((48,510),"Other notes",fill="black",font_size=22)
+    return im
+
+
+def test_separate_marked_lines_and_keep_evidence(app):
+    data=pages.encoded(marked_page())
+    response=app.workspace.dispatch("/api/locate",dict(image=data),"")
+    assert response["mode"]=="list words" and response["quality"]
+    boxes=response["regions"]
+    assert len(boxes)==4
+    for box,y in zip(boxes,(130,208,286,364)):
+        word=box["word"]
+        assert box["y"]<=y<box["y"]+box["h"]
+        assert 100<word["x"]<130 and 158<word["x"]+word["w"]<215
+        assert box["y"]<=word["y"] and word["y"]+word["h"]<=box["y"]+box["h"]
+    fallback=app.workspace.dispatch("/api/locate",dict(image=data,all_lines=True),"")
+    assert fallback["mode"]=="line proposals"
+    assert any(b["y"]>450 for b in fallback["regions"])
+
+
+def test_list_detection_needs_repeated_prefixes():
+    im=marked_page()
+    ImageDraw.Draw(im).rectangle((0,230,499,649),fill="white")
+    assert pages.list_regions(pages.ink_mask(im))==[]
+
+
+@pytest.mark.parametrize("text,ids",[
+    ("- T. Azee 500 mg",["in-azee-500"]),
+    ("T. Pan 40 mg",["in-pan-40"]),
+    ("Pan",["in-pan-20","in-pan-40"]),
+    ("Pain",[]),("Ace",[]),("Dalo",[]),("Syp Tusq",[]),
+    ("T. Azee 500 mg ER",[]),("Pan 40 mg injection",[])])
+def test_checked_list_text_never_autocorrects_to_regression_names(app,text,ids):
+    result=app.workspace.dispatch("/api/correction",{"text":text},"")
+    assert [x["id"] for x in result["options"]]==ids
+    assert not result["suggestion"]

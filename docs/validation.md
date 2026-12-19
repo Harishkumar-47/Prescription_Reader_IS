@@ -59,3 +59,9 @@ Final local rerun passed 175 Python tests with two SWIG deprecation warnings, pl
 ### 18 December 2026
 
 The supplied screenshot yielded six groups before the spacing change and three afterward. On manually isolated regions, epoch3 read Capsule, Cild and Zo. The combined name and number produced Cild 2a. Automatic recognition of this handwriting remains unresolved. The correction handler returned one compatible option for the user-provided spelling with a 20 suffix. A synthetic timing-mark test bypassed word inference, and standalone schedule text returned no product. No independent accuracy claim. Final run passed 190 Python tests and the frontend smoke checks. The Playwright extension connection timed out.
+
+### 19 December 2026 • marked list regression
+
+Used the screenshot's reduced page preview locally, masking the green interface outlines for layout diagnostics. The original prescription file was unavailable. On the cleaned JPEG preview the old fallback returned seven proposals, including two header fragments. The new list fallback returned four nonoverlapping row windows with four word crops, also after repeated JPEG encoding. The /api/pages → /api/locate → /api/read handlers ran directly with local epoch3, CPU, greedy word OCR. Readings in order were Ace, Tusq, Pain and Dalo. Only Tusq remained a family-level review candidate. No exact product resolved. This is inspected development evidence with no confirmed labels. No change to weights or claim of better OCR accuracy. The list heuristic can choose the wrong word or miss unmarked entries. Full-line scanning remains available.
+
+The local run passed 215 Python tests with two SWIG warnings. Node smoke checks verified crop coordinates and full-row preservation.

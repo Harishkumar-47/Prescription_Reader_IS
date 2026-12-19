@@ -76,6 +76,28 @@
       "country": "GB",
       "type": "ingredient guidance",
       "review": "reviewed extract"
+    },
+    {
+      "id": "nppa-azee-2022",
+      "url": "https://nppa.gov.in/uploads/year2022/51-CP-3rd-Phase.pdf#page=21",
+      "publisher": "NPPA India",
+      "revision": "2022, file 12(90), third phase, azithromycin row 21. Historical identity only.",
+      "retrieved": "2026-12-19",
+      "rights": "Limited factual extract from public document. No bulk redistribution assumed.",
+      "country": "IN",
+      "type": "product identity",
+      "review": "reviewed extract"
+    },
+    {
+      "id": "alkem-pan",
+      "url": "https://www.alkemlabs.com/pdf/adverse/PAN.pdf",
+      "publisher": "Alkem Laboratories",
+      "revision": "PAN 20/40 leaflet, sections 2, 3, 4.1 and adverse reaction table. Revision date not verified.",
+      "retrieved": "2026-12-19",
+      "rights": "Limited factual extract from public document. No bulk redistribution assumed.",
+      "country": "IN",
+      "type": "product leaflet",
+      "review": "reviewed extract"
     }
   ],
   "products": [
@@ -166,6 +188,41 @@
       "composition": {
         "Omeprazole": "20 mg"
       }
+    },
+    {
+      "id": "in-azee-500",
+      "brand": "Azee",
+      "source": "nppa-azee-2022",
+      "form": "tablet",
+      "strength": "500 mg",
+      "manufacturer": "Cipla Ltd.",
+      "composition": {
+        "Azithromycin": "500 mg"
+      }
+    },
+    {
+      "id": "in-pan-20",
+      "brand": "Pan",
+      "source": "alkem-pan",
+      "form": "tablet",
+      "strength": "20 mg",
+      "release": "enteric coated",
+      "manufacturer": "Alkem Laboratories",
+      "composition": {
+        "Pantoprazole": "20 mg"
+      }
+    },
+    {
+      "id": "in-pan-40",
+      "brand": "Pan",
+      "source": "alkem-pan",
+      "form": "tablet",
+      "strength": "40 mg",
+      "release": "enteric coated",
+      "manufacturer": "Alkem Laboratories",
+      "composition": {
+        "Pantoprazole": "40 mg"
+      }
     }
   ],
   "clinical": [
@@ -230,6 +287,24 @@
         "common_effects": "Headache can occur.",
         "serious_effects": "A severe allergic reaction can cause throat swelling or difficulty breathing. Seek emergency help for these symptoms.",
         "precautions": "Discuss kidney or liver conditions and past reactions to proton pump inhibitors with a clinician."
+      }
+    },
+    {
+      "product": "in-pan-20",
+      "source": "alkem-pan",
+      "fields": {
+        "uses": "The PAN leaflet lists acid reflux disease and gastric or duodenal ulcers among its uses.",
+        "common_effects": "Reported effects include headache and diarrhoea.",
+        "precautions": "The leaflet warns about persistent diarrhoea. Seek medical advice if it does not improve."
+      }
+    },
+    {
+      "product": "in-pan-40",
+      "source": "alkem-pan",
+      "fields": {
+        "uses": "The PAN leaflet lists acid reflux disease and gastric or duodenal ulcers among its uses.",
+        "common_effects": "Reported effects include headache and diarrhoea.",
+        "precautions": "The leaflet warns about persistent diarrhoea. Seek medical advice if it does not improve."
       }
     }
   ],

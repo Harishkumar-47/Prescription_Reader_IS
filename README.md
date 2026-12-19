@@ -277,6 +277,10 @@ For a reviewed transcription such as `Cap Ocid 20`, enter the full line in **Cor
 
 ### Compare handwriting with the local list
 
-The dashboard searches the bundled CSV plus enabled product brands, aliases and single-ingredient names in SQLite. The stock catalog exposes 89 distinct lookup strings, including overlapping brand and ingredient references. Only seven Indian product records have structured details. Extend coverage with reviewed imports using the sync instructions above. Uploads and corrections never expand this list automatically.
+The dashboard searches the bundled CSV plus enabled product brands, aliases and single-ingredient names in SQLite. The stock catalog exposes 93 distinct lookup strings, including overlapping brand and ingredient references. Ten Indian products have identity records. Extend coverage with reviewed imports using the sync instructions above. Uploads and corrections never expand this list automatically.
 
 A similar spelling is review-only. Select the card and use **Copy spelling** to preview a proposed correction with the original numbers and instructions. Check the image before confirming the edit. Incompatible strengths, forms, release types and routes prevent the corresponding product match. A generic name can filter product choices but never establishes a particular brand. A name-only training label supplies no medicine facts. Details and dated pack prices require active reference records.
+
+### Lists with aligned dash markers
+
+For a single-column list with at least three aligned dashes and short prefixes, the fallback detector proposes one word per entry. Blue outlines show which word was read. Check that the highlight covers the intended name. The surrounding row stays visible for review. The focused pass skips the other text, including numbers and directions. Select **Scan all lines** and analyze again to include other areas, or use **Add region** for an individual missed entry. A name on its own never establishes a product strength.

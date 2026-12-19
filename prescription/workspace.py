@@ -73,7 +73,7 @@ class Workspace:
             if path=="/api/pages":
                 return {"pages":pages.pages(value)}
             if path=="/api/locate":
-                return pages.locate(self.app.pipeline,value)
+                return pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
             if path=="/api/read":
                 im=pages.image(pages.decode(value))
                 if im.width*im.height>5000000:

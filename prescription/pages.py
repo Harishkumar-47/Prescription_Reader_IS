@@ -114,11 +114,92 @@ def ink_mask(im):
     return ink
 
 
-def lines(im):
+def list_regions(ink):
+    """Find a repeated left-hand dash column. Require a consistent text layout."""
+    import numpy as np
+    h,w=ink.shape
+    if w<150 or h<150 or w>h*1.4:
+        return []
+    markers=[]
+    # Scan overlapping strips so a marker can straddle a strip boundary.
+    step=max(6,w//20)
+    for start in range(0,w//5,step):
+        strip=ink[:,start:start+2*step]
+        for top,bottom in bands(strip.sum(1),1,max(1,w//400)):
+            if bottom-top>w*.024:
+                continue
+            xs=np.flatnonzero(strip[top:bottom].any(0))
+            if not len(xs) or xs[0]==0 or xs[-1]==strip.shape[1]-1:
+                continue
+            length=int(xs[-1]-xs[0]+1)
+            if not w*.014<=length<=w*.055 or length<2.5*(bottom-top):
+                continue
+            left=start+int(xs[0])
+            y=(top+bottom)//2
+            if any(abs(y-b)<length and abs(left-a)<length for a,b,_ in markers):
+                continue
+            markers.append((left,y,length))
+            if len(markers)>160:
+                return []
+    if len(markers)<3:
+        return []
+    column=max(([m for m in markers if abs(m[0]-x)<w*.02] for x,_,_ in markers),key=len)
+    if len(column)<3:
+        return []
+    median_length=np.median([m[2] for m in column])
+    column=[m for m in column if .6*median_length<=m[2]<=1.45*median_length]
+    if len(column)<3:
+        return []
+    column.sort(key=lambda m:m[1])
+    spacing=np.diff([m[1] for m in column])
+    scale=int(np.median([m[2] for m in column]))
+    if min(spacing)<2.8*scale or max(spacing)>2.4*min(spacing):
+        return []
+    result=[]
+    for i,(x,y,length) in enumerate(column):
+        top=max(0,y-int(2.35*scale))
+        bottom=min(h,y+round(2.5*scale))
+        if i:
+            top=max(top,(column[i-1][1]+y)//2)
+        if i+1<len(column):
+            bottom=min(bottom,(column[i+1][1]+y)//2)
+        left=x+length+max(1,scale//3)
+        # Find the form and following word near the baseline. Lower marks
+        # remain visible in the row but must not become part of the name.
+        band=ink[max(top,y-round(1.6*scale)):min(bottom,y+scale),left:]
+        spans=bands(band.sum(0),1,max(3,round(.58*scale)))
+        # A period after a short prefix can be disconnected from it.
+        if len(spans)>2 and spans[1][1]-spans[1][0]<.45*scale:
+            spans[0][1]=spans.pop(1)[1]
+        if len(spans)<2 or spans[0][0]>4*scale or spans[1][0]-spans[0][1]>4*scale:
+            return []
+        if any(b-c>w*.21 for (_,c),(b,_) in zip(spans,spans[1:])):
+            return []
+        # Only isolate the second token when a short prefix repeats in the list.
+        a,b=spans[1]
+        pad=max(2,scale//4)
+        region=dict(x=max(0,x-pad),y=top,w=w-max(0,x-pad),h=bottom-top)
+        if spans[0][1]-spans[0][0]<=3.5*scale and 1.5*scale<=b-a<=10*scale:
+            # Exclude unrelated marks above and below the writing baseline.
+            clusters=bands(ink[top:bottom,left+a:left+b].sum(1),1,max(2,scale//3))
+            lo,hi=min(clusters,key=lambda run:abs((run[0]+run[1])/2-(y-top)))
+            t=max(0,lo-pad)
+            end=min(bottom-top,hi+pad)
+            region["word"]=dict(x=left+a-pad,y=top+t,w=min(w,left+b+pad)-(left+a-pad),h=end-t)
+        result.append(region)
+    if not all("word" in r for r in result):
+        return []
+    return result
+
+
+def lines(im, *, prefer_list=True):
     ink=ink_mask(im)
     h,w=ink.shape
     if not .0004<ink.mean()<.42:
         return []
+    marked=list_regions(ink) if prefer_list else []
+    if marked:
+        return marked
     result=[]
     for top,bottom in bands(ink.sum(1),max(2,w//600),max(2,h//350)):
         height=bottom-top
@@ -201,15 +282,18 @@ def word_crops(im):
     return [im.crop((max(0,x-2),0,min(w,r+2),h)) for x,r in spans]
 
 
-def locate(pipeline,value):
+def locate(pipeline,value, *, all_lines=False):
     from PIL import ImageStat
     im=image(decode(value))
     found=pipeline.detect(value)
-    regions=found["regions"] or lines(im)
+    regions=found["regions"] or (lines(im,prefer_list=False) if all_lines else lines(im))
     quality=[]
+    marked=not found["regions"] and bool(regions) and isinstance(regions[0],dict) and "word" in regions[0]
+    if marked:
+        quality.append("List detected. Only highlighted words were read. Check the prefixes, strengths, instructions and unmarked areas manually or scan all lines.")
     if ImageStat.Stat(im.convert("L")).stddev[0]<12:
         quality.append("Low contrast or blank image. Retake in even light.")
     if min(im.size)<80:
         quality.append("Low resolution. Move closer and keep the camera steady.")
-    return dict(mode="detector" if found["regions"] else "line proposals",regions=regions[:100],
+    return dict(mode="detector" if found["regions"] else "list words" if marked else "line proposals",regions=regions[:100],
                 truncated=bool(found.get("truncated") or len(regions)>100),quality=quality)

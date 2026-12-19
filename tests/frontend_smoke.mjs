@@ -83,3 +83,19 @@ assert.equal(nodes.facts.children.find(c=>c.textContent==="Correct transcription
 assert.equal(vm.runInContext("items[0].raw_text",ctx),"Tab. Crocinn 650 mg");
 assert.equal(vm.runInContext("items[0].correction",ctx),undefined);
 console.log("Spelling review keeps evidence and waits for confirmation");
+// The browser must send the inner word to OCR and keep the full row as evidence.
+let drawn, sent;
+document.createElement=()=>Object.assign(new Node(),{
+  getContext:()=>({drawImage:(...args)=>{drawn=args.slice(1,5)}}),
+  toDataURL:()=>"data:image/jpeg;base64,fixture"
+});
+ctx.fetch=async(_url,options)=>{
+  sent=JSON.parse(options.body);
+  return {ok:true,json:async()=>({raw_text:"Example",fields:{}})};
+};
+ctx.box={x:10,y:20,w:250,h:50,word:{x:50,y:26,w:70,h:32}};
+const reading=await vm.runInContext('pages=[{c:{width:300,height:100},words:[],rotation:0}];read(0,box,"list words",AbortSignal.timeout(10000))',ctx);
+assert.equal(sent.name_only,true);
+assert.deepEqual(drawn,[50,26,70,32]);
+assert.equal(reading.box.w,250);
+console.log("List word crop and surrounding row preserved");

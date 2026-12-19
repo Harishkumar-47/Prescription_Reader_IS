@@ -66,7 +66,7 @@ async function work(fn){
 function jpeg(c){return c.toDataURL("image/jpeg",.94).split(",")[1]}
 async function load(files){
   return work(async signal=>{
-    revision++;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    revision++;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";cards();
     $("files").value=$("camera").value="";
@@ -149,6 +149,7 @@ function draw(){
   }
   for(const {item,notes} of reviewGroups(items))if(item.page===index+1){
     outline(item.box,item===active?"#bc4f08":"#098479");
+    if(item.box.word)outline(item.box.word,"#165dcc");
     for(const note of notes)outline(note.box,"#936416");
   }
   if(selection)outline(selection,"#165dcc");
@@ -188,12 +189,12 @@ $("manual").onclick=()=>{editing=null;$("nameOnly").checked=false;select({x:0,y:
 $("clear").onclick=()=>show(index);
 $("cancel").onclick=stop;
 async function read(i,box,source,signal){
-  const {c,words,rotation}=pages[i],{x,y,w,h}=box;
+  const {c,words,rotation}=pages[i],{x,y,w,h}=box.word||box;
   if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>c.width||y+h>c.height)throw Error("Keep the crop within the page.");
   const cut=document.createElement("canvas");cut.width=w;cut.height=h;
   cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:source==="manual"&&$("nameOnly").checked},signal);
+  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:!!box.word||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
   return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
@@ -209,10 +210,11 @@ $("read").onclick=()=>work(async signal=>{
 $("analyze").onclick=()=>work(async signal=>{
   let errors=0,last="",count=0;const warnings=new Set();
   active=null;cards();
+  const allLines=$("allLines").checked;
   for(let i=0;i<pages.length;i++){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
-      const {regions,mode,truncated,quality=[]}=await api("/api/locate",{image:jpeg(pages[i].c)},signal);
+      const {regions,mode,truncated,quality=[]}=await api("/api/locate",{image:jpeg(pages[i].c),all_lines:allLines},signal);
       signal.throwIfAborted();
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
@@ -260,6 +262,7 @@ function cards(){
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
+    if(row.box?.word)el(b,"span","Word only · check the rest of this line");
     if(timing(row))el(b,"span",timing(row));
     if(["checkpoint disagreement","crop disagreement"].includes(row.reason)){
       el(b,"span","Readings disagree · check the name");
@@ -305,6 +308,11 @@ function details(row,n){
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
+  if(row.box?.word){
+    el(evidence,"strong","Word sent to the reader");
+    preview(evidence,{page:row.page,box:row.box.word});
+    el(evidence,"p","The strength and instructions were not read. Check the full line before choosing a product.");
+  }
   if(timing(row))el(evidence,"p",timing(row));
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
@@ -319,7 +327,7 @@ function details(row,n){
       note.separate=true;d.close();cards();draw();
     });
   }
-  button(evidence,"Recrop and retry",()=>{d.close();editing=row;$("nameOnly").checked=!!row.name_only;select({...row.box});canvas.focus()});
+  button(evidence,"Recrop and retry",()=>{d.close();editing=row;$("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()});
   button(evidence,"Exclude region",()=>{d.close();excluded.push(row);items=items.filter(a=>a!==row);active=null;cards();draw();$("undo").focus()});
   const feedback=el(f,"p");feedback.setAttribute("role","status");
   async function lookup(path,body){

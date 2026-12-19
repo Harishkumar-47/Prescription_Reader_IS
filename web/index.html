@@ -22,6 +22,7 @@
 <div class="row"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button></div>
 <canvas tabindex="0" id="paper" aria-label="Page preview. Drag to select one line, or set coordinates below."></canvas>
 <p id="catalogNotice" role="alert" hidden></p><p id="readiness" role="status">Checking local model…</p><div class="row"><button class="primary" id="analyze">Analyze Prescription</button><button id="cancel" hidden>Cancel</button><button id="manual">Add region</button></div>
+<label><input type="checkbox" id="allLines"> Scan all lines instead of list words on the next analysis</label>
 <div id="crop" hidden><p>Drag across a line or edit pixel coordinates.</p><label><input type="checkbox" id="nameOnly"> Read one name as a single word</label><p>For one word, crop tightly around the name. Leave out the form, strength and instructions.</p><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="clear">Clear selection</button></div></div>
 </div>
 <p>Latin script only, experimental. Other scripts can produce misleading readings. Use manual review for mixed languages.</p>

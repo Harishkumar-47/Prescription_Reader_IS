@@ -31,7 +31,7 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ## Reproducible local SHA-256 inventory
 
 - data/medicines.csv 77d65a198ddc1378bee5dec6aadd58c4148973c40a3b955feaac7d009482565d
-- data/india.json 25412e9da0948a88c795ef80a138b88a4a4982c138cd7eb011040ba69aca30e9
+- data/india.json b720cd9826ae2444feec013ae56ea548b20d9c8769787dfa4c479adb103abefa
 - web/handwriting.json a04afc9bb0b6ebf38cb1435a9c6978699950d7c57766d36bf33e629d0c3b4c96
 - docs/rxhandbd-counts.json 741b8cfa5edcb4dc2992cd38b68721b4e5e751b711c3fb7284b828f77f54f542
 
@@ -42,3 +42,7 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 ### 18 December 2026
 
 The [NPPA India worksheet, page 22](https://nppa.gov.in/storage/uploads/archive/2019/01/workingsheet-18-5-16.pdf#page=22) identifies Ocid 20 mg capsules and omeprazole. The [Zydus 2025 product list](https://www.zydushealthcare.com/wp-content/uploads/2025/09/Product-List-GST-change.pdf#page=10) also distinguishes Ocid 20 from Ocid DSR. Historical prices were excluded. One Indian identity was added. Only that matching single ingredient and quantity can use the supplementary [NHS UK omeprazole guidance](https://www.nhs.uk/medicines/omeprazole/). This is general ingredient guidance, with no claim about Indian indications or personal suitability. The [Goa FDA booklet](https://dfda.goa.gov.in/images/PDF-DOCUMENTS/indianpharma.pdf#page=5) illustrates three timing positions. The UI presents a tentative reading requiring confirmation. No online photos or private prescription images were added to training.
+
+### 19 December 2026
+
+One historical identity record from [NPPA, 2022 worksheet, page 21](https://nppa.gov.in/uploads/year2022/51-CP-3rd-Phase.pdf#page=21) covers Azee 500 mg tablets. Two tablet identities and limited fact extracts come from [Alkem's PAN 20/40 prescribing information](https://www.alkemlabs.com/pdf/adverse/PAN.pdf). No historical price was added. These sources establish catalog entries only. They cannot establish the spelling on any patient's page. The sample was inspected for development and excluded from independent testing.

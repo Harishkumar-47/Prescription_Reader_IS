@@ -157,12 +157,12 @@ PATTERNS = {
     "frequency":r"\b(?:OD|BD|BID|TDS|TID|QID|SOS|PRN|daily|twice daily|(?<![\d.\-])\d\s*[-–—]\s*\d\s*[-–—]\s*\d(?![\d.\-]))\b",
     "duration":r"\b\d+\s*(?:days?|weeks?|months?)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
-    "form":r"\b(?:tablet|tab|capsule|cap|syrup|suspension|liquid|injection)\b",
+    "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection)\b",
     "release":r"\b(?:SR|ER|CR|XR|MR|fast release)\b",
 }
 
 
-ALIASES={"tab":"tablet","cap":"capsule","po":"oral","orally":"oral"}
+ALIASES={"syp":"syrup","tab":"tablet","cap":"capsule","po":"oral","orally":"oral"}
 NUMBER=r"\d+(?:\.\d+)?"
 
 
@@ -189,6 +189,8 @@ def canonical(value):
 
 def parse(raw):
     text=re.sub(r"^(?:\(\d+\)|\d+[.)])\s*", "", " ".join(raw.split()))
+    text=re.sub(r"^[-–•]\s+", "", text)
+    text=re.sub(r"^T\.\s+(?=[A-Za-z])", "Tab. ", text,flags=re.I)
     # A bare three-digit suffix before "tablet" is ambiguous. Retain the
     # number as evidence, never as a tablet count or an assumed mg value.
     remaining=list(text)

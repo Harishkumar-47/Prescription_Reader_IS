@@ -93,10 +93,13 @@ def analyze(app,data,policy=None):
                 for box in regions["regions"]:
                     x,y,w,h=(box[k] for k in ("x","y","w","h"))
                     prediction=dict(box=[x,y,w,h],accepted=False)
+                    if "word" in box:
+                        x,y,w,h=(box["word"][k] for k in ("x","y","w","h"))
+                        prediction["word_box"]=[x,y,w,h]
                     entry["predictions"].append(prediction)
                     try:
                         chip=encoded(im.crop((x,y,x+w,y+h)))
-                        result=dispatch("/api/read",dict(image=chip),"")
+                        result=dispatch("/api/read",dict(image=chip,name_only="word" in box),"")
                     except (ValueError,RuntimeError) as exc:
                         prediction.update(error=type(exc).__name__,raw_text="")
                         continue
