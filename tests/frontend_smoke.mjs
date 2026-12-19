@@ -80,6 +80,7 @@ assert.match(nodes.unmatched.children[0].children[1].textContent,/Timing marks/)
 assert.equal(separate([rows[2],{...marks,page:2}]).length,2);
 vm.runInContext('items=[{page:1,status:"needs review",raw_text:"Tab. Crocinn 650 mg",fields:{},suggestion:"Crocin",proposed_text:"Tab. Crocin 650 mg"}];cards();details(items[0],0)',ctx);
 assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("Similar spelling · Crocin")));
+assert.match(nodes.toggleRegions.textContent,/1 spelling suggestion/);
 await nodes.facts.children.find(c=>c.textContent==="Copy spelling · Crocin").onclick();
 assert.equal(nodes.facts.children.find(c=>c.textContent==="Correct transcription").children[0].value,"Tab. Crocin 650 mg");
 assert.equal(vm.runInContext("items[0].raw_text",ctx),"Tab. Crocinn 650 mg");

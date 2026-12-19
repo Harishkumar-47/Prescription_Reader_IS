@@ -194,7 +194,7 @@ async function read(i,box,source,signal){
   const cut=document.createElement("canvas");cut.width=w;cut.height=h;
   cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:!!box.word||(source==="manual"&&$("nameOnly").checked)},signal);
+  const result=await api("/api/read",{image:jpeg(cut),pdf,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
   return {...result,page:i+1,dimensions:[c.width,c.height],rotation,box,source};
@@ -274,7 +274,9 @@ function cards(){
   const groups=reviewGroups(items);
   const pending=groups.filter(({item})=>!medicineEvidence(item)).length;
   $("unmatchedArea").hidden=!pending;
-  $("toggleRegions").textContent="Check other regions ("+pending+")";
+  const spellings=groups.filter(({item})=>!medicineEvidence(item)&&item.suggestion).length;
+  $("toggleRegions").textContent="Check other regions ("+pending+")"+
+    (spellings?" · "+spellings+" spelling suggestion"+(spellings===1?"":"s"):"");
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
   $("empty").hidden=groups.length>pending;
   $("empty").textContent=pending?"No medicine candidate yet. Check the crops below or select a name manually.":"Readings will appear here after analysis.";
@@ -288,7 +290,7 @@ function cards(){
     el(b,"em","Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||"Review region "+(n+1));
     preview(b,row);
-    if(row.box?.word)el(b,"span","Word only · check the rest of this line");
+    if(row.box?.word)el(b,"span",row.box.multiple_words?"Name fragment · check for additional ingredients":"Word only · check the rest of this line");
     if(timing(row))el(b,"span",timing(row));
     if(!matched){
       if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");

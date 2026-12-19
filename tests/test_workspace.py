@@ -535,3 +535,40 @@ def test_schedule_and_meal_evidence_preserved(app):
     assert catalog.parse("Syp Tusq 1 tsp")[1]["dose"]==["1 tsp"]
     assert catalog.parse("Brand X 3 days")[0]=="Brand X"
     assert not catalog.resolve(app.store,app.matcher,text.replace("650","655"))["product"]
+
+
+def test_numbered_list_with_edge_shadow_and_indented_directions():
+    im=Image.new("RGB",(800,1060),"#cccccc")
+    draw=ImageDraw.Draw(im)
+    draw.rectangle((0,0,9,750), fill="#424242")
+    draw.text((60,35),"Clinic header",font_size=34,fill="black")
+    for i in range(3):
+        y=220+i*240
+        for x,text in [(60,f"{i+1})"),(135,"Example"),(340,"10 mg"),(640,"Qty 30")]:
+            draw.text((x,y),text,fill="black",font_size=32)
+        draw.text((135,y+65),"-   Follow instructions",font_size=30,fill="black")
+    regions=pages.lines(im)
+    assert len(regions)==3
+    for i,row in enumerate(regions):
+        box=row["word"]
+        assert 95<box["x"]<150 and 240<box["x"]+box["w"]<340
+        assert box["y"]<=240+i*240<box["y"]+box["h"]
+        assert row["w"]>700
+    assert pages.lines(im,prefer_list=False)!=regions
+    draw.rectangle((300,675,590,754), fill="#cccccc")
+    draw.text((287,700),"Another",font_size=32,fill="black")
+    last=pages.numbered_regions(im)[-1]
+    assert last["multiple_words"] and last["word"]["x"]+last["word"]["w"]>400
+    draw.rectangle((600,0,799,1060),fill="#cccccc")
+    assert pages.numbered_regions(im)==[]
+
+
+def test_generic_names_are_never_product_confirmation(app):
+    row=catalog.resolve(app.store,app.matcher,"Telmisartan")
+    assert row["candidate"]=="Telmisartan" and row["product"] is None
+    assert "nhm.gov.in" in row["information"]["information_source"]
+    for raw,target in [("Amodipine","Amlodipine"),("Ferrous Ascoribate","Ferrous Ascorbate")]:
+        row=catalog.resolve(app.store,app.matcher,raw)
+        assert row["candidate"] is None and row["suggestion"]==target
+        assert not row["product"] and not row["information"]
+    assert not catalog.resolve(app.store,app.matcher,"Ferrous")["candidate"]

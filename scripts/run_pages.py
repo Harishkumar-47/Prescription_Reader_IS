@@ -99,13 +99,13 @@ def analyze(app,data,policy=None):
                     entry["predictions"].append(prediction)
                     try:
                         chip=encoded(im.crop((x,y,x+w,y+h)))
-                        result=dispatch("/api/read",dict(image=chip,name_only="word" in box),"")
+                        result=dispatch("/api/read",dict(image=chip,name_only="word" in box and not box.get("multiple_words",False)),"")
                     except (ValueError,RuntimeError) as exc:
                         prediction.update(error=type(exc).__name__,raw_text="")
                         continue
                     fields={k:v[0] for k,v in result["fields"].items() if len(v)==1}
                     product=(result["product"] or {}).get("identity",{})
-                    prediction.update(fields,raw_text=result["raw_text"],product_id=product.get("id"),
+                    prediction.update(fields,raw_text=result["raw_text"],suggestion=result.get("suggestion"),product_id=product.get("id"),
                                       ingredients=product.get("composition"),candidate=result["candidate"],
                                       options=[o["id"] for o in result["options"]],status=result["status"],
                                       secondary=result.get("secondary"))

@@ -192,12 +192,62 @@ def list_regions(ink):
     return result
 
 
+def numbered_regions(im):
+    """Propose first words only for repeated markers with a separate right column."""
+    from PIL import ImageFilter
+    import numpy as np
+    w,h=im.size
+    if w<300 or h<w:
+        return []
+    gray=im.convert("L")
+    background=gray.filter(ImageFilter.GaussianBlur(w/100))
+    # Local contrast avoids joining rows through shadows at the page edge.
+    ink=np.asarray(background,dtype=np.int16)-np.asarray(gray)>32
+    ink[:,:w//60]=False
+    ink[:,-w//60:]=False
+    result=[]
+    for top,end in bands(ink.sum(1),max(4,w//128),max(2,w//250)):
+        height=end-top
+        if not w*.018<=height<=w*.075:
+            continue
+        runs=bands(ink[top:end].sum(0),max(1,w//512),w//90)
+        if len(runs)<3:
+            continue
+        (x,r),(a,b)=runs[:2]
+        if ink[top:end,x:r].any(axis=1).sum()<height*.4:
+            continue
+        if not (.02*w<x<.14*w and .3*height<=r-x<=height and
+                .5*height<a-r<2*height and 2*height<b-a<w*.45):
+            continue
+        if not any(c>.7*w and c-d>1.8*height for (_,d),(c,_) in zip(runs[1:],runs[2:])):
+            continue
+        # Retain a second long token next to the first, e.g. an ingredient salt.
+        # Split it again for the word recognizer rather than decoding as one word.
+        c,d=runs[2]
+        multiple=c-b<1.25*height and d-c>2*height and d<.68*w
+        if multiple:
+            b=d
+        pad=max(2,height//9)
+        y=max(0,top-pad)
+        rh=min(h,end+pad)-y
+        result.append(dict(x=x-pad,y=y,w=w-x+pad,h=rh,multiple_words=bool(multiple),
+                           word=dict(x=a-pad,y=y,w=b-a+2*pad,h=rh)))
+    if len(result)<3 or len(result)>100:
+        return []
+    for col in ([row['x'] for row in result],[row['word']['x'] for row in result]):
+        if max(col)-min(col)>.035*w:
+            return []
+    if any(v['y']-u['y']<2*u['h'] for u,v in zip(result,result[1:])):
+        return []
+    return result
+
+
 def lines(im, *, prefer_list=True):
     ink=ink_mask(im)
     h,w=ink.shape
     if not .0004<ink.mean()<.42:
         return []
-    marked=list_regions(ink) if prefer_list else []
+    marked=(list_regions(ink) or numbered_regions(im)) if prefer_list else []
     if marked:
         return marked
     result=[]

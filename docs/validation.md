@@ -103,3 +103,32 @@ Both decoders yielded zero direct medicine candidates on six rendered text
 controls (patient header, return visit, blood pressure, follow-up, date and
 fluids). Some raw readings were wrong. These synthetic controls establish
 neither a real-page false-positive rate nor an improvement over earlier versions.
+
+### 2026-12-19 • public numbered demo
+
+The Health Copilot demo documented in sources.md was selected for its reference
+description, inspected and used for layout development. No independent benchmark.
+Both runs used the local epoch3 preview (SHA-256 590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e).
+The original backend took 555 s, proposed 11 regions including a merged header
+and returned zero candidates. The revised backend took 226 s, proposed three
+name regions and returned the following review-required evidence. Timings
+include cold loading and concurrent work on a CPU laptop.
+
+| Raw | Catalog output | Remaining issue |
+|---|---|---|
+| Amodipine | Amlodipine spelling suggestion | missing letter |
+| Telmisartan | Telmisartan generic candidate | strength and exact product unresolved |
+| Ferrous Ascoribate | Ferrous Ascorbate spelling suggestion | extra letter and missed Folic Acid continuation |
+
+The catalog was expanded after inspection. Do not score these as three correct
+identities. No strength, combination or product was confirmed. The heuristic
+requires at least three aligned markers and a separated right column. It may
+miss other layouts. Use scan all lines and manual review.
+
+Playwright uploaded the demo on the live original server. The duplicate browser
+scan was cancelled partway through. The live read endpoint returned the above
+raw text for targeted crops. The updated full scan ran separately through
+scripts.run_pages.analyze. In a separate Chromium tab, replay of those actual
+readings with the new resolver verified two suggestion cards and a sourced
+Telmisartan drawer. The live server still used the earlier layout code.
+224 pytest checks and Node smoke checks passed.

@@ -46,3 +46,11 @@ The [NPPA India worksheet, page 22](https://nppa.gov.in/storage/uploads/archive/
 ### 19 December 2026
 
 One historical identity record from [NPPA, 2022 worksheet, page 21](https://nppa.gov.in/uploads/year2022/51-CP-3rd-Phase.pdf#page=21) covers Azee 500 mg tablets. Two tablet identities and limited fact extracts come from [Alkem's PAN 20/40 prescribing information](https://www.alkemlabs.com/pdf/adverse/PAN.pdf). No historical price was added. These sources establish catalog entries only. They cannot establish the spelling on any patient's page. The sample was inspected for development and excluded from independent testing.
+
+### 2026-12-19 • numbered page diagnostic and generic name update
+
+* [Health Copilot sample](https://github.com/shivendra2008/health-copilot/blob/27dba4366c34cdff392a70ac7ffaad6b0966eb34/samples/Handwritten%20Prescription.png), published by shivendra2008, marked demo for testing. One public image read locally for development. SHA-256 b08e759bdb7c598033f2914f1dbdd0b8f1bf3ec2a9aa2c4c6031ba91d0fee217. Three numbered entries according to the [project README](https://github.com/shivendra2008/health-copilot/blob/27dba4366c34cdff392a70ac7ffaad6b0966eb34/README.md). No claim of independent writers, Indian clinical provenance or real patient handwriting. No redistribution or training rights assumed. Exclude this sample from final testing.
+* [National Health Mission, India, medical officer module §5.2.3](https://nhm.gov.in/New-Update-2025-26/Whats-new/NCD-Medical-Officers.pdf#page=80), 2025–26 publication path, accessed 2026-12-19. Three generic names and a short hypertension use statement. No dosage import.
+* [CDSCO drug data](https://cdscoonline.gov.in/CDSCO/soam/drug_data.jsp), India, dynamic register, entries 2855, 3104 and 3286, accessed 2026-12-19. Five ingredient names only. No transfer of combination uses to individual ingredients or evidence of an exact marketed product.
+
+The two reference updates are limited manual factual extracts. No bulk download, license grant, independent clinical review, price, exact product or new trained weights. Source file hashes and immutable publisher revisions were unavailable for these two extracts. The CSV tracks the reference URL on each row.
