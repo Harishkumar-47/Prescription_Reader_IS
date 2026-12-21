@@ -87,7 +87,11 @@ def analyze(app,data,policy=None, *, alternatives=False):
                 entry["id"]+=f"-{number}"
             try:
                 im=image(decode(preview["image"]))
-                source=im if raw.startswith(b"%PDF-") else image(raw)
+                transform=preview.get("preview_to_original")
+                source=im if transform or raw.startswith(b"%PDF-") else image(raw)
+                if transform:
+                    from prescription.photo import mapped_box
+                    entry["preview_to_original"]=transform
                 if "truth" in page and not raw.startswith(b"%PDF-") and max(source.size)>2200:
                     raise ValueError("Supply truth in oriented preview coordinates")
                 regions=dispatch("/api/locate",dict(image=preview["image"]),"")
@@ -102,10 +106,11 @@ def analyze(app,data,policy=None, *, alternatives=False):
                     return encoded_png if len(encoded_png)<=11184810 else encoded(chip)
                 for box in regions["regions"]:
                     x,y,w,h=(box[k] for k in ("x","y","w","h"))
-                    prediction=dict(box=[x,y,w,h],accepted=False)
+                    evidence=[x,y,w,h]
+                    prediction=dict(box=mapped_box(evidence,transform) if transform else evidence,accepted=False)
                     if "word" in box:
                         x,y,w,h=(box["word"][k] for k in ("x","y","w","h"))
-                        prediction["word_box"]=[x,y,w,h]
+                        prediction["word_box"]=mapped_box([x,y,w,h],transform) if transform else [x,y,w,h]
                     entry["predictions"].append(prediction)
                     try:
                         chip=crop(dict(x=x,y=y,w=w,h=h))

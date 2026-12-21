@@ -110,7 +110,7 @@ async function load(files){
         const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
         // Image files remain transient. Use the browser's EXIF-oriented source
         // only when its dimensions agree with the server's validated image.
-        if(typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
+        if(!page.normalized && typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
           try{
             const bitmap=await createImageBitmap(file,{imageOrientation:"from-image"});
             if(bitmap.width===page.source_width&&bitmap.height===page.source_height){

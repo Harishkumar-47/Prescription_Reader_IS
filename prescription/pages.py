@@ -9,6 +9,8 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageOps
 
+from prescription.photo import background_difference, normalize
+
 LIMIT = 8 * 1024 * 1024
 MAX_PAGES = 6
 
@@ -39,11 +41,17 @@ def encoded(im, *, lossless=False):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def preview(im, words=()):
+def preview(im, words=(), transform=None):
     source_width,source_height=im.size
     im.thumbnail((2200, 2200))
-    return dict(image=encoded(im), width=im.width, height=im.height, words=words,
+    result=dict(image=encoded(im), width=im.width, height=im.height, words=words,
                 source_width=source_width,source_height=source_height)
+    if transform is not None:
+        import numpy as np
+        scale=np.diag([source_width/im.width,source_height/im.height,1])
+        result.update(normalized=True,rectified=not np.allclose(transform,np.eye(3)),
+                      preview_to_original=(transform @ scale).tolist())
+    return result
 
 
 def _poppler(*args):
@@ -56,7 +64,8 @@ def _poppler(*args):
 def pages(value):
     raw = decode(value)
     if not raw.startswith(b"%PDF-"):
-        return [preview(image(raw))]
+        im,transform=normalize(image(raw))
+        return [preview(im,transform=transform)]
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "input.pdf"
         path.write_bytes(raw)
@@ -196,15 +205,11 @@ def list_regions(ink):
 
 def numbered_regions(im):
     """Propose first words only for repeated markers with a separate right column."""
-    from PIL import ImageFilter
-    import numpy as np
     w,h=im.size
     if w<300 or h<w:
         return []
-    gray=im.convert("L")
-    background=gray.filter(ImageFilter.GaussianBlur(w/100))
     # Local contrast avoids joining rows through shadows at the page edge.
-    ink=np.asarray(background,dtype=np.int16)-np.asarray(gray)>32
+    ink=background_difference(im,w/100)>32
     ink[:,:w//60]=False
     ink[:,-w//60:]=False
     result=[]
@@ -282,10 +287,7 @@ def lines(im, *, prefer_list=True):
     if any(end-start>.09*h for start,end in bands_on_page):
         # A large continuous shadow can join separate writing lines.
         # Find local contrast on a separate mask and keep source pixels intact.
-        import numpy as np
-        from PIL import ImageFilter
-        gray=im.convert("L")
-        local=np.asarray(gray.filter(ImageFilter.GaussianBlur(max(2,w/100))),dtype=np.int16)-np.asarray(gray)>30
+        local=background_difference(im,max(2,w/100))>30
         local[:,:max(1,w//80)]=False
         local[:,-max(1,w//80):]=False
         local[:,local.mean(0)>.62]=False
