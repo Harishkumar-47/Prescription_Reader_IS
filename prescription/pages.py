@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageOps
 
-from prescription.photo import background_difference, normalize, reshoot_hint
+from prescription.photo import background_difference, enabled, normalize, reshoot_hint, uneven_light
 
 LIMIT = 8 * 1024 * 1024
 MAX_PAGES = 6
@@ -288,7 +288,9 @@ def lines(im, *, prefer_list=True):
         return marked
     result=[]
     bands_on_page=bands(ink.sum(1),max(2,w//600),max(2,h//350))
-    if any(end-start>.09*h for start,end in bands_on_page):
+    severe_band=any(end-start>.09*h for start,end in bands_on_page)
+    shadow=enabled("LOCAL_LINES",True) and uneven_light(im)
+    if severe_band or shadow:
         # A large continuous shadow can join separate writing lines.
         # Find local contrast on a separate mask and keep source pixels intact.
         local=background_difference(im,max(2,w/100))>30
@@ -297,7 +299,7 @@ def lines(im, *, prefer_list=True):
         local[:,local.mean(0)>.62]=False
         local[local.mean(1)>.62,:]=False
         local_bands=bands(local.sum(1),max(3,w//135),max(2,h//350))
-        if len(local_bands)>len(bands_on_page) and local.sum()>.0004*w*h:
+        if len(local_bands)>1 and local.sum()>.0004*w*h and (shadow or len(local_bands)>len(bands_on_page)):
             ink=local
             bands_on_page=local_bands
     for top,bottom in bands_on_page:

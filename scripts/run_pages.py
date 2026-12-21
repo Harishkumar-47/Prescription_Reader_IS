@@ -13,6 +13,7 @@ import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app import Application
 from prescription.pages import decode, encoded, image, LIMIT
+from prescription.photo import enabled
 from scripts.page_metrics import evaluate, eligible, DECISION
 
 
@@ -56,6 +57,9 @@ def policy_for(app,policy):
 def pipeline_hash():
     base=Path(__file__).resolve().parents[1]
     h=hashlib.sha256()
+    options={name:enabled(name,default) for name,default in
+             (("RECTIFY",True),("ILLUMINATION",False),("DESKEW",False),("LOCAL_LINES",True),("CROP_CLEANUP",False))}
+    h.update(json.dumps(options,sort_keys=True).encode())
     for path in sorted((base/"prescription").glob("*.py"))+[base/"app.py",Path(__file__),base/"scripts/page_metrics.py"]:
         h.update(path.read_bytes())
     return h.hexdigest()
@@ -64,6 +68,7 @@ def pipeline_hash():
 def analyze(app,data,policy=None, *, alternatives=False):
     report=[]
     dispatch=app.workspace.dispatch
+    pipeline=pipeline_hash()
     for page in data:
         start=time.perf_counter()
         try:
@@ -81,7 +86,7 @@ def analyze(app,data,policy=None, *, alternatives=False):
             report.append(dict(page,predictions=[],error=type(exc).__name__,seconds=time.perf_counter()-start))
             continue
         for number,preview in enumerate(previews,1):
-            entry=dict(page,sha256=digest,predictions=[],decision=DECISION)
+            entry=dict(page,sha256=digest,predictions=[],decision=DECISION,pipeline=pipeline)
             entry.setdefault("id",digest[:16])
             if len(previews)>1:
                 entry["id"]+=f"-{number}"
@@ -92,7 +97,8 @@ def analyze(app,data,policy=None, *, alternatives=False):
                 if transform:
                     from prescription.photo import mapped_box
                     entry["preview_to_original"]=transform
-                if "truth" in page and not raw.startswith(b"%PDF-") and max(source.size)>2200:
+                    entry["context_coordinate_space"]="normalized_preview"
+                if "truth" in page and not raw.startswith(b"%PDF-") and max(image(raw).size if transform else source.size)>2200:
                     raise ValueError("Supply truth in oriented preview coordinates")
                 regions=dispatch("/api/locate",dict(image=preview["image"]),"")
                 entry.update(detector=regions["mode"],truncated=regions["truncated"],

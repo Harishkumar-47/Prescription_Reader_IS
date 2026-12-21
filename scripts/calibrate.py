@@ -27,7 +27,9 @@ def calibrate(pages):
     report=evaluate(pages)
     groups=["vocabulary="+key for key in ("familiar","held_out")]
     passed=all(report["groups"].get(g,{}).get("gate") for g in groups)
-    return dict(doctors=sorted({p["doctor"] for p in pages}),eligible=bool(passed and weights and all(weights)),pipeline=pipeline_hash(),
+    pipeline=pipeline_hash()
+    reproducible=all(p.get("pipeline")==pipeline for p in pages)
+    return dict(doctors=sorted({p["doctor"] for p in pages}),eligible=bool(passed and reproducible and weights and all(weights)),pipeline=pipeline,
                 decision=DECISION,weights=weights,catalog=catalog,report=report)
 
 

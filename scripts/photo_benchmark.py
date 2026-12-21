@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import sys
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -52,11 +53,12 @@ def fixtures():
 
 def benchmark(output=None, detector=None):
     reports={}
-    for stage,value in (("before","0"),("after","1")):
-        os.environ["RX_RECTIFY"]=value
+    before=dict(RX_RECTIFY="0",RX_ILLUMINATION="0",RX_DESKEW="0",RX_LOCAL_LINES="0")
+    for stage,settings in (("before",before),("after",{})):
         detail=[]
         for name,original,truth in fixtures():
-            page=pages.pages(pages.encoded(original,lossless=True))[0]
+            with patch.dict(os.environ,settings):
+                page=pages.pages(pages.encoded(original,lossless=True))[0]
             im=pages.image(pages.decode(page["image"]))
             if detector:
                 detection=detector.detect(page["image"])
@@ -64,7 +66,8 @@ def benchmark(output=None, detector=None):
                     raise RuntimeError("Generic detector failed. Refusing to score layout fallback as DBNet.")
                 result=detection["regions"]
             else:
-                result=pages.lines(im,prefer_list=False)
+                with patch.dict(os.environ,settings):
+                    result=pages.lines(im,prefer_list=False)
             matrix=page.get("preview_to_original")
             boxes=[[r[k] for k in ("x","y","w","h")] for r in result]
             predictions=[{"box":photo.mapped_box(box,matrix) if matrix else box} for box in boxes]

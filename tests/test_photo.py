@@ -52,3 +52,44 @@ def test_unaligned_photo_guidance_and_manual_fallback(monkeypatch):
     page=pages.pages(pages.encoded(im,lossless=True))[0]
     assert any("all four corners" in hint for hint in page["quality"])
     assert not page.get("normalized")
+
+
+def test_calibration_fingerprint_tracks_photo_switches(monkeypatch):
+    from scripts.run_pages import pipeline_hash
+
+    monkeypatch.setenv("RX_RECTIFY","0")
+    original=pipeline_hash()
+    monkeypatch.setenv("RX_RECTIFY","1")
+    assert pipeline_hash()!=original
+
+
+def test_shadow_projection_recovers_lines_without_rewriting_pixels(monkeypatch):
+    monkeypatch.setenv("RX_RECTIFY","1")
+    _,im,truth=next(case for case in fixtures() if case[0]=="shadow")
+    page=pages.pages(pages.encoded(im,lossless=True))[0]
+    upright=pages.image(pages.decode(page["image"]))
+    transform=page["preview_to_original"]
+
+    def recall(switch):
+        monkeypatch.setenv("RX_LOCAL_LINES",switch)
+        regions=pages.lines(upright,prefer_list=False)
+        boxes=[{"box":photo.mapped_box([row[k] for k in ("x","y","w","h")],transform)}
+               for row in regions]
+        return sum(bool(t and p) for t,p in pair(truth,boxes))
+
+    pixels=upright.tobytes()
+    assert recall("1")==5 and recall("0")==3
+    assert upright.tobytes()==pixels
+
+
+def test_crop_cleanup_is_opt_in_and_keeps_original_evidence(monkeypatch):
+    from prescription.crop import CLEANUP_STEPS, crop_cleanup, recognition_image
+
+    im=Image.new("RGB",(140,32),(130,100,80))
+    original=im.tobytes()
+    monkeypatch.setenv("RX_CROP_CLEANUP","0")
+    assert recognition_image(im) is im
+    monkeypatch.setenv("RX_CROP_CLEANUP","1")
+    trial=recognition_image(im)
+    assert trial.tobytes()==crop_cleanup(im,CLEANUP_STEPS).tobytes()
+    assert trial.height>im.height and im.tobytes()==original
