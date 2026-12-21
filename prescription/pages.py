@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageOps
 
-from prescription.photo import background_difference, normalize
+from prescription.photo import background_difference, normalize, reshoot_hint
 
 LIMIT = 8 * 1024 * 1024
 MAX_PAGES = 6
@@ -64,8 +64,12 @@ def _poppler(*args):
 def pages(value):
     raw = decode(value)
     if not raw.startswith(b"%PDF-"):
-        im,transform=normalize(image(raw))
-        return [preview(im,transform=transform)]
+        original=image(raw)
+        im,transform=normalize(original)
+        photo=preview(im,transform=transform)
+        if not photo.get("rectified") and (hint:=reshoot_hint(original,check_angle=True)):
+            photo["quality"]=[hint]
+        return [photo]
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "input.pdf"
         path.write_bytes(raw)
@@ -402,6 +406,8 @@ def locate(pipeline,value, *, all_lines=False):
         quality.append("Low contrast or blank image. Retake in even light.")
     if min(im.size)<80:
         quality.append("Low resolution. Move closer and keep the camera steady.")
+    if hint:=reshoot_hint(im):
+        quality.append(hint)
     return dict(mode="detector" if found["regions"] else "list words" if marked else "line proposals",regions=regions[:100],
                 truncated=bool(found.get("truncated") or len(regions)>100),
                 unprocessed=max(0,len(regions)-100) or (None if found.get("truncated") else 0),

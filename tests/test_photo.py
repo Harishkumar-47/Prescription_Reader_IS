@@ -44,3 +44,11 @@ def test_projection_and_inverse_preserve_coordinates():
     matrix=photo.projection(source,target)
     assert np.allclose(photo.project(matrix,source),target)
     assert np.allclose(photo.project(np.linalg.inv(matrix),target),source)
+
+
+def test_unaligned_photo_guidance_and_manual_fallback(monkeypatch):
+    monkeypatch.setenv("RX_RECTIFY","0")
+    _,im,_=next(case for case in fixtures() if case[0]=="angled")
+    page=pages.pages(pages.encoded(im,lossless=True))[0]
+    assert any("all four corners" in hint for hint in page["quality"])
+    assert not page.get("normalized")

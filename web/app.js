@@ -119,18 +119,18 @@ async function load(files){
               graphics.fillStyle="white";graphics.fillRect(0,0,source.width,source.height);
               graphics.drawImage(bitmap,0,0);
               bitmap.close();
-              next.push({c:source,words:page.words,rotation:0});
+              next.push({c:source,words:page.words,rotation:0,quality:page.quality||[]});
               continue;
             }
             bitmap.close();
           }catch{}
         }
         const c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);
-        next.push({c,words:page.words,rotation:0});
+        next.push({c,words:page.words,rotation:0,quality:page.quality||[]});
       }
     }
     signal.throwIfAborted();pages=next;
-    $("workspace").hidden=$("replace").hidden=false;$("drop").hidden=true;show(0);msg("Check page orientation before analyzing.");
+    $("workspace").hidden=$("replace").hidden=false;$("drop").hidden=true;show(0);msg(["Check page orientation before analyzing.",...new Set(next.flatMap(p=>p.quality))].join(" "));
   });
 }
 $("files").onchange=$("camera").onchange=e=>load(Array.from(e.target.files));
@@ -319,6 +319,7 @@ $("analyze").onclick=()=>work(async signal=>{
   const allLines=$("allLines").checked;
   for(let i=0;i<pages.length;i++){
     show(i);msg("Finding lines on page "+(i+1)+"…");
+    for(const hint of pages[i].quality||[])warnings.add(hint);
     try{
       const source=pages[i].c,preview=pagePreview(source);
       const layout=await api("/api/locate",{image:jpeg(preview),all_lines:allLines},signal);
@@ -344,7 +345,7 @@ $("analyze").onclick=()=>work(async signal=>{
     try{await readContext(row,signal);cards()}
     catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region."].join(" "));
+  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Retake the photo flat in even light with all four corners visible, or select a region manually."].join(" "));
 });
 function composition(row){
   const id=row.product?.identity;

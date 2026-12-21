@@ -177,3 +177,28 @@ def normalize(im):
         result,matrix=deskew(result)
         changed=changed or matrix is not None
     return result,(np.eye(3) if changed and matrix is None else matrix)
+
+def uneven_light(im):
+    small=im.convert("L")
+    small.thumbnail((100,100))
+    w,h=small.size
+    center=small.crop((w//6,h//6,w-w//6,h-h//6))
+    low,high=np.percentile(np.asarray(center.filter(ImageFilter.GaussianBlur(4))),[10,90])
+    return high-low>42
+
+
+def reshoot_hint(im, *, check_angle=False):
+    if uneven_light(im):
+        return "Uneven light or shadows. Retake the photo flat in even light with all four page edges visible."
+    if check_angle:
+        small=im.convert("L")
+        small.thumbnail((240,240))
+        gray=np.asarray(small)
+        h,w=gray.shape
+        if min(w,h)>=80:
+            edges=np.concatenate((gray[:3].ravel(),gray[-3:].ravel(),
+                                  gray[:,:3].ravel(),gray[:,-3:].ravel()))
+            center=gray[h//4:3*h//4,w//4:3*w//4]
+            if np.percentile(center,70)-float(np.median(edges))>65:
+                return "The page edges could not be aligned. Retake it flat with all four corners visible."
+    return None
