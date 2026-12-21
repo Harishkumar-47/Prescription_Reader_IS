@@ -357,3 +357,37 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python app.py --model-dir models/e
 Use the same command and a previous verified model directory to roll back
 the model. See [study instructions](docs/study.md) for training,
 resume, artifact checks, and seeded page sampling.
+
+### Photo geometry and optional text detection
+
+The still-image upload path can flatten a visibly detached, light sheet before
+finding text lines. PDF rendering and PDF word coordinates use the existing
+path. A transformed image is shown in the browser so overlays and crops refer
+to the same raster. The page API includes a preview-to-original transform for
+offline evaluation.
+
+| Environment switch | Default | Effect |
+| --- | --- | --- |
+| `RX_RECTIFY` | `1` | Try perspective correction on still images with a clear sheet boundary. |
+| `RX_ILLUMINATION` | `0` | Try local background division on the whole still image. |
+| `RX_DESKEW` | `0` | Try a small rotation when row projection supports it and no sheet was rectified. |
+| `RX_CROP_CLEANUP` | `0` | Opt in to the measured TrOCR crop profile with local contrast, grayscale, gentle smoothing and bounded upscaling. |
+| `RX_LOCAL_LINES` | `1` | Use a local contrast mask for the line fallback under uneven lighting. This does not alter OCR crop pixels. |
+
+For a build with pretrained DBNet text proposals, install
+`requirements-detector-generic.txt` in the same environment as the reader.
+The first use may download the public docTR detector weights. Installed private
+YOLO detector weights still take precedence. Generic proposals may cover
+headings and other non-medicine text. Missing libraries, failed weight loading
+and inference errors return to the existing manual and projection paths.
+The private TrOCR checkpoint is required for handwriting transcription.
+
+Run the generated photo benchmark with these commands:
+
+```bash
+.venv/bin/python scripts/photo_benchmark.py --images outputs/photo-rectification
+.venv/bin/python scripts/photo_benchmark.py --generic
+```
+
+See the [photo study](docs/photo-detection.md) for the measured comparisons and
+the private-checkpoint reproduction commands.
