@@ -69,7 +69,9 @@ class Recognizer:
                 self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
                 self.model=model.to(self.device).eval()
                 self.digest=digest
-            pixels = self.processor(images=images, return_tensors="pt").pixel_values.to(self.device)
+            from prescription.crop import recognition_image
+            processed=[recognition_image(im) for im in images]
+            pixels = self.processor(images=processed, return_tensors="pt").pixel_values.to(self.device)
             with torch.inference_mode():
                 if alternatives:
                     return self.decode_hypotheses(pixels)

@@ -24,9 +24,9 @@ def samples(folder):
         yield "negative", phrase, image
 
 
-def report(rows):
+def report(rows, modes=("greedy","beam3")):
     result = {}
-    for mode in ("greedy", "beam3"):
+    for mode in modes:
         for group, prefixes in (("page_crops", ("01.", "02.", "03.", "04.")),
                                 ("practice", ("05.", "06.", "07.", "08."))):
             records = [{"reference": row["reference"], "prediction": row[mode]}
@@ -42,7 +42,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--crop-steps", nargs="*", choices=("contrast","gray","denoise","upscale"),
+                        default=[], help="Evaluate proposed preprocessing without changing the app")
+    parser.add_argument("--greedy-only", action="store_true")
     args = parser.parse_args()
+    from prescription.crop import crop_cleanup
     import torch
     from transformers import TrOCRProcessor, VisionEncoderDecoderModel
     from transformers.modeling_outputs import BaseModelOutput
@@ -56,13 +60,14 @@ def main():
     proc = TrOCRProcessor.from_pretrained(args.checkpoint, local_files_only=True, use_fast=False)
     model = VisionEncoderDecoderModel.from_pretrained(args.checkpoint, local_files_only=True).eval()
     rows = []
+    modes = [("greedy",1)] if args.greedy_only else [("greedy",1),("beam3",3)]
     with torch.inference_mode():
         for i in range(0, len(data), 2):
             batch = data[i:i+2]
-            pixels = proc(images=[x[2] for x in batch], return_tensors="pt").pixel_values
+            pixels = proc(images=[crop_cleanup(x[2],args.crop_steps) for x in batch], return_tensors="pt").pixel_values
             hidden = model.get_encoder()(pixels).last_hidden_state
             readings = [dict(file=f, reference=r) for f, r, _ in batch]
-            for mode, beams in (("greedy", 1), ("beam3", 3)):
+            for mode, beams in modes:
                 ids = model.generate(encoder_outputs=BaseModelOutput(last_hidden_state=hidden),
                                      num_beams=beams, max_new_tokens=32, do_sample=False)
                 for row, text in zip(readings, proc.batch_decode(ids, skip_special_tokens=True)):
@@ -71,7 +76,7 @@ def main():
             for row in readings:
                 print(json.dumps(row), flush=True)
             rows.extend(readings)
-    print(json.dumps(report(rows), indent=2))
+    print(json.dumps(report(rows,[mode for mode,_ in modes]), indent=2))
 
 
 if __name__ == "__main__":
