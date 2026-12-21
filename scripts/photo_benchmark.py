@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from prescription import pages, photo
+from prescription.detector import OptionalDetector
 from scripts.page_metrics import overlap, pair, rate
 
 
@@ -49,7 +50,7 @@ def fixtures():
         yield name,im,[{"box":photo.mapped_box(box,transform)} for box in boxes]
 
 
-def benchmark(output=None):
+def benchmark(output=None, detector=None):
     reports={}
     for stage,value in (("before","0"),("after","1")):
         os.environ["RX_RECTIFY"]=value
@@ -57,7 +58,13 @@ def benchmark(output=None):
         for name,original,truth in fixtures():
             page=pages.pages(pages.encoded(original,lossless=True))[0]
             im=pages.image(pages.decode(page["image"]))
-            result=pages.lines(im,prefer_list=False)
+            if detector:
+                detection=detector.detect(page["image"])
+                if detection.get("backend")!="doctr":
+                    raise RuntimeError("Generic detector failed. Refusing to score layout fallback as DBNet.")
+                result=detection["regions"]
+            else:
+                result=pages.lines(im,prefer_list=False)
             matrix=page.get("preview_to_original")
             boxes=[[r[k] for k in ("x","y","w","h")] for r in result]
             predictions=[{"box":photo.mapped_box(box,matrix) if matrix else box} for box in boxes]
@@ -80,7 +87,11 @@ def benchmark(output=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images",type=Path,help="Write generated examples with detected boxes")
+    parser.add_argument("--generic",action="store_true",help="Evaluate the optional generic backend")
     args=parser.parse_args()
     if args.images:
         args.images.mkdir(parents=True,exist_ok=True)
-    print(json.dumps(benchmark(args.images),indent=2))
+    detector=OptionalDetector(Path("/nonexistent/photo-benchmark.pt")) if args.generic else None
+    if detector and detector.state()["mode"]=="manual":
+        parser.error("Install the optional generic detector before benchmarking it")
+    print(json.dumps(benchmark(args.images,detector),indent=2))

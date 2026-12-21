@@ -1,0 +1,2 @@
+# Optional: pretrained DBNet text-region proposals, with no private YOLO weights required.
+python-doctr==1.2.0

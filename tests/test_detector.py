@@ -12,7 +12,8 @@ from prescription.detector import OptionalDetector
 from scripts.train_detector import validate_classes
 
 
-def test_absent_weights_require_no_optional_library(tmp_path):
+def test_absent_weights_require_no_optional_library(tmp_path, monkeypatch):
+    monkeypatch.setattr("prescription.detector.importlib.util.find_spec", lambda _: None)
     detector = OptionalDetector(tmp_path / "absent.pt")
     assert detector.state()["mode"] == "manual"
     assert detector.detect(None)["regions"] == []
@@ -64,3 +65,39 @@ def test_training_rejects_non_medicine_region_datasets(config):
 
 def test_training_accepts_single_medicine_class():
     validate_classes({"names": {0: "medicine_name"}})
+
+
+def test_generic_detector_returns_sorted_text_lines_and_respects_cap(tmp_path, monkeypatch):
+    import prescription.detector as module
+
+    predictor=Mock(return_value=[{"words":[
+        [.7,.5,.9,.7,.95], [.31,.13,.49,.24,.95], [.1,.12,.3,.23,.95],
+        [.1,.4,.3,.51,.05],
+    ]}])
+    loader=Mock(return_value=predictor)
+    monkeypatch.setitem(sys.modules,"doctr",SimpleNamespace(
+        __spec__=importlib.machinery.ModuleSpec("doctr",None)))
+    monkeypatch.setitem(sys.modules,"doctr.models",SimpleNamespace(detection_predictor=loader))
+    monkeypatch.setattr(module,"MAX_REGIONS",1)
+    detector=OptionalDetector(tmp_path/"absent.pt")
+    result=detector.detect(encoded_page())
+    assert result["backend"]=="doctr" and result["truncated"]
+    assert result["regions"]==[{"x":10,"y":9,"w":39,"h":11}]
+    loader.assert_called_once_with(arch="db_resnet50",pretrained=True)
+
+
+def test_generic_detector_failure_degrades_and_does_not_retry(tmp_path, monkeypatch):
+    loader=Mock(side_effect=RuntimeError("unavailable pretrained weights"))
+    monkeypatch.setitem(sys.modules,"doctr",SimpleNamespace(
+        __spec__=importlib.machinery.ModuleSpec("doctr",None)))
+    monkeypatch.setitem(sys.modules,"doctr.models",SimpleNamespace(detection_predictor=loader))
+    detector=OptionalDetector(tmp_path/"absent.pt")
+    for _ in range(2):
+        assert detector.detect(encoded_page())["mode"]=="manual"
+    loader.assert_called_once()
+
+
+def test_generic_detector_does_not_join_columns():
+    from prescription.detector import text_lines
+    assert text_lines([[0,3,60,31],[67,4,125,33],[245,3,300,30]]) == [
+        [0,3,125,33],[245,3,300,30]]

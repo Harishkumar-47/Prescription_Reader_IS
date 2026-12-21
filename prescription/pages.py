@@ -393,6 +393,8 @@ def locate(pipeline,value, *, all_lines=False):
     found=pipeline.detect(value)
     regions=found["regions"] or (lines(im,prefer_list=False) if all_lines else lines(im))
     quality=[]
+    if found.get("backend")=="doctr" and found["regions"]:
+        quality.append("Text detected. Review the regions for medicine names; some may be unrelated.")
     marked=not found["regions"] and bool(regions) and isinstance(regions[0],dict) and "word" in regions[0]
     if marked:
         quality.append("List detected. Only highlighted words were read. Check the prefixes, strengths, instructions and unmarked areas manually or scan all lines.")
