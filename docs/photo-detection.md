@@ -14,15 +14,14 @@ medicine accuracy.
 | Detector and settings | Matched lines | Mean IoU | Proposals |
 | --- | ---: | ---: | ---: |
 | Before, original projection path | 10/35 | 0.264 | 16 |
-| Rectification alone | 33/35 | 0.868 | 35 |
-| Rectification and optional whole-page illumination | 35/35 | 0.947 | 35 |
-| Rectification and optional small-angle deskew | 33/35 | 0.877 | 35 |
-| After, default rectification and local contrast line fallback | 35/35 | 0.946 | 35 |
-| Optional docTR DBNet 1.2.0, before | 23/35 | 0.534 | 35 |
-| Optional docTR DBNet 1.2.0, after rectification | 32/35 | 0.795 | 35 |
+| Rectification alone | 32/35 | 0.849 | 37 |
+| Rectification and optional whole-page illumination | 35/35 | 0.952 | 35 |
+| Rectification and optional small-angle deskew | 32/35 | 0.858 | 37 |
+| After, default rectification and local contrast line fallback | 35/35 | 0.950 | 35 |
+| Optional docTR DBNet 1.2.0, before | 27/35 | 0.638 | 35 |
+| Optional docTR DBNet 1.2.0, after rectification | 35/35 | 0.881 | 35 |
 
-The default projection fallback outperformed the generic detector on these
-rectified fixtures. DBNet remains opt-in for other layouts. Its benchmark ran
+The default projection fallback had higher mean IoU on these rectified fixtures. DBNet remains opt-in for other layouts. Its benchmark ran
 in Colab with the generated pages and public detector weights. No private
 checkpoint or upload went to Colab. Ruled-line removal in the crop raster
 changed neither recall nor mean IoU and was dropped. The existing detection-mask
@@ -31,6 +30,7 @@ rule suppression remains.
 Generate the two annotated examples with
 `.venv/bin/python scripts/photo_benchmark.py --images outputs/photo-rectification`.
 The images `before.png` and `after.png` show the same generated shadowed page.
+The fixture uses multiplicative shading so dark ink stays dark.
 No images or datasets are tracked by this PR.
 
 ## Private TrOCR crop ablation

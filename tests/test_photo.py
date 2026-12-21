@@ -78,7 +78,7 @@ def test_shadow_projection_recovers_lines_without_rewriting_pixels(monkeypatch):
         return sum(bool(t and p) for t,p in pair(truth,boxes))
 
     pixels=upright.tobytes()
-    assert recall("1")==5 and recall("0")==3
+    assert recall("1")==5 and recall("0")==2
     assert upright.tobytes()==pixels
 
 

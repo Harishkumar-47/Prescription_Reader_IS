@@ -41,7 +41,7 @@ def fixtures():
             draw.text(xy,text,fill=(40,38,36),font_size=32)
         data=np.asarray(sheet).astype(float)
         shade_profile=np.exp(-((np.arange(sheet.width)-sheet.width*.64)/(sheet.width*.21))**2)
-        data-=shade*shade_profile[None,:,None]
+        data*=1-shade*shade_profile[None,:,None]/255
         sheet=Image.fromarray(data.astype(np.uint8))
         transform=photo.projection(rectangle,quad)
         im=sheet.transform((810,905),Image.Transform.PERSPECTIVE,
