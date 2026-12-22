@@ -7,11 +7,11 @@ The existing stack remains **Python http.server**, **SQLite**, **PyTorch + Trans
 Use a current desktop browser. Install Linux Poppler (pdfinfo, pdftoppm, pdftotext) and util-linux (prlimit) for local PDF rendering. Use JPEG, PNG, WebP or an unlocked PDF, up to 8 MiB per file, 16 megapixels per image and six pages total. Camera capture depends on the device file picker. No upload is sent to a third party. The word recognizer is experimental for Latin-script text only.
 
 1. Choose files, drop, paste or use the camera. Check the preview and rotate if necessary.
-2. **Analyze Prescription** tries the optional detector, then proposes dark text lines if no detector boxes are available. Expect extra regions and misses. Add a region manually by dragging on the preview or editing pixel coordinates.
+2. **Analyze Prescription** tries the optional detector, then proposes text regions. Use **Include unmarked lines** to expand the layout fallback, or add one region by dragging on the preview or editing pixel coordinates.
 3. Each crop runs through local TrOCR. A PDF layer is checked for agreement with rendered OCR inside the region. It cannot supply a medicine or instruction independently. Only literal, same-line instruction patterns are shown. Review all abbreviations.
 4. Select a candidate to highlight the crop and view source-backed details. Correct the text or recrop it. The system does not confirm a medicine, choose a formulation from a family name, or calculate a patient dose. Prices are unavailable unless a reviewed pack observation exists.
 
-See [current coverage](MODEL_CARD.md), [scope matrix](docs/requirements-matrix.md), [design](docs/architecture.md), and [sources](docs/sources.md).
+See [current coverage](MODEL_CARD.md), [form-aware review and branch comparison](docs/form-aware-review.md), [scope matrix](docs/requirements-matrix.md), [design](docs/architecture.md), and [sources](docs/sources.md).
 
 ## Run
 

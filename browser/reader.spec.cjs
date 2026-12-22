@@ -33,12 +33,17 @@ test('real local OCR through application',async({page})=>{
     await page.locator('#files').setInputFiles(fixture.image);
     await expect(page.locator('#message')).toContainText('orientation');
     const responses=[];
-    const collect=response=>{if(response.url().endsWith('/api/read'))responses.push(response.json())};
+    const collect=response=>{
+      // Context jobs run after all name reads. Collect completed name reads only.
+      if(response.status()===200 && response.url().endsWith('/api/reading-status')){
+        responses.push(response.json().then(body=>Object.hasOwn(body,'raw_text') ? body : null));
+      }
+    };
     page.on('response',collect);
     await page.locator('#analyze').click();
     await expect(page.locator('#message')).toContainText('Review each',{timeout:620000});
     page.off('response',collect);
-    const readings=await Promise.all(responses);
+    const readings=(await Promise.all(responses)).filter(Boolean);
     expect(readings).toHaveLength(fixture.items.length);
     expect(readings.length).toBeGreaterThan(0);
     await expect(page.locator('.card')).toHaveCount(readings.length);
@@ -54,6 +59,13 @@ test('real local OCR through application',async({page})=>{
 
 test.describe('deterministic browser checks',()=>{
   test.skip(real,'Run without REAL_MODEL');
+
+  test('bundled handwriting sample opens in the preview', async ({page})=>{
+    await page.goto('/');
+    await page.locator('#sample').click();
+    await expect(page.locator('#workspace')).toBeVisible();
+    await expect(page.locator('#message')).toContainText('Check page orientation');
+  });
   test('real page parsing, mock OCR responses only',async({page},testInfo)=>{
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/api/read',r=>r.fulfill({json:{status:'candidate identified',candidate:'Example',raw_text:'Example',fields:{form:['tablet']},

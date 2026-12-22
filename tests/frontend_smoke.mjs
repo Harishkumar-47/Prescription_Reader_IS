@@ -15,6 +15,7 @@ class Node {
 const nodes={};
 const document={getElementById:id=>nodes[id]??=new Node(),createElement:()=>new Node()};
 const ctx=vm.createContext({document,window:{addEventListener(){}},location:{pathname:"/"},URL,AbortSignal,
+ setTimeout:fn=>fn(),
  fetch:async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[]})})});
 vm.runInContext(fs.readFileSync("web/app.js","utf8"),ctx);
 vm.runInContext('items=[{page:1,status:"unreadable",fields:{},raw_text:"<script>"}];cards();details(items[0],0)',ctx);
@@ -103,6 +104,34 @@ assert.deepEqual(drawn,[50,26,70,32]);
 assert.equal(reading.box.w,250);
 console.log("List word crop and surrounding row preserved");
 
+const calls=[];
+ctx.fetch=async(url,options)=>{
+  calls.push([url,JSON.parse(options.body),options.headers["X-Reading-Mode"]]);
+  if(calls.length===2)throw new TypeError("Connection interrupted.");
+  const done=calls.length===4;
+  return {ok:true,status:done?200:202,json:async()=>done?{raw_text:"Example"}:{ticket:"reading-id"}};
+};
+assert.equal((await vm.runInContext('api("/api/read",{image:"fixture"})',ctx)).raw_text,"Example");
+assert.deepEqual(calls,[
+  ["/api/read",{image:"fixture"},"background"],
+  ["/api/reading-status",{ticket:"reading-id"},undefined],
+  ["/api/reading-status",{ticket:"reading-id"},undefined],
+  ["/api/reading-status",{ticket:"reading-id"},undefined]
+]);
+ctx.fetch=async()=>{throw new TypeError("NetworkError when attempting to fetch resource.")};
+await assert.rejects(vm.runInContext('api("/api/read",{image:"fixture"})',ctx),/local reader was interrupted/);
+const cancelReading=new AbortController();
+ctx.readSignal=cancelReading.signal;
+let cancelledCalls=0;
+ctx.fetch=async()=>{
+  cancelledCalls++;
+  cancelReading.abort();
+  return {ok:true,status:202,json:async()=>({ticket:"cancelled-id"})};
+};
+await assert.rejects(vm.runInContext('api("/api/read",{image:"fixture"},readSignal)',ctx),{name:"AbortError"});
+assert.equal(cancelledCalls,1);
+console.log("Slow readings use short polls and network failures have a recovery message");
+
 vm.runInContext(`
   $("unmatched").hidden=true;
   items=["Patient name","Example","Follow up"].map((raw_text,i)=>({
@@ -165,6 +194,20 @@ assert.match(nodes.title.textContent,/Possible catalog match · Dolo 650 mg/);
 assert.ok(nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
 assert.ok(nodes.facts.children.some(x=>x.href==="https://example.org/info"));
 assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
+vm.runInContext(`
+  items=[{page:1,status:"candidate identified",raw_text:"T. Example 10 mg",fields:{form:["Tab"]},
+    field_spans:[{field:"form",raw:"T",value:"tablet"}],
+    product:{identity:{composition:{}},clinical:{uses:"Primary-only use"},
+      prices:[{product:"primary",category:"MRP",quantity:10,unit:"tablets",amount:12,currency:"INR",availability:"available",
+        retrieved:"2026-12-21",source:{url:"https://example.org/primary",publisher:"Primary"}}]}}];
+  cards();
+  details(items[0],0,{name:"Other",evidence:"T. Other 10 mg",info:{uses:"Alternative-only use"}});
+`,ctx);
+assert.ok(nodes.cards.children[0].children.some(child=>child.textContent==="Written form · tablet · check"));
+const alternateDetails=nodes.facts.children.map(child=>child.textContent);
+assert.ok(alternateDetails.includes("Alternative-only use"));
+assert.ok(alternateDetails.includes("Current price unavailable"));
+assert.ok(!alternateDetails.some(text=>text.includes("Primary-only use")||text.includes("₹12")));
 
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(rotateBox({x:40,y:80,w:100,h:25},220))',ctx)),
   {x:115,y:40,w:25,h:100});

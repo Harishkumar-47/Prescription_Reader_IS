@@ -203,14 +203,14 @@ class Workspace:
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
-                row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
+                row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,suggestion_product=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[],field_spans=[])
                 if keep_related:
                     row["status"]="needs review"
         primary_truncated=bool(hypotheses and hypotheses[0]["truncated"])
         if primary_truncated:
             row.update(product=None,candidate=None,options=[],information=None,related_reference=None,
-                       suggestion=None,suggestion_info=None,status="needs review",reason="reading reached token limit")
+                       suggestion=None,suggestion_info=None,suggestion_product=None,status="needs review",reason="reading reached token limit")
         row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":None}]
         evidence_fields=catalog.parse(raw)[1]
         row["candidates"]=catalog.review_candidates(self.app.store,self.app.matcher,row,hypotheses,evidence_fields)

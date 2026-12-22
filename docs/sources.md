@@ -2,6 +2,8 @@
 
 Missing licenses, exact versions, release hashes and dates are unknown. Public links do not grant unrestricted republication. No patient files or vendor archives are included here. The retrieval date refers to this metadata review unless an actual download is identified.
 
+The [form-aware review](form-aware-review.md) records the follow-up project and publisher comparison, including NRCeS release access requirements.
+
 ## A • handwriting and document assets
 
 * [Doctor's Handwritten Prescription BD](https://www.kaggle.com/datasets/mamun1113/doctors-handwritten-prescription-bd-dataset). Kaggle owner mamun1113, Bangladesh. The Kaggle dataset metadata API returned version 1, updated 2024-05-10, 21,135,644 bytes and the license label “Database: Open Database, Contents: © Original Authors”. Do not reuse images without rights. Historical inputs were 4,680 medicine crops, three CSVs with IMAGE, MEDICINE_NAME and GENERIC_NAME. The original small-model split excluded six conflicting rows and 271 duplicate copies. The full archive was not freshly rechecked.

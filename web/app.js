@@ -14,14 +14,37 @@ function field(parent,title,type="text",value=""){
   const f=el(el(parent,"label",title),"input"); f.type=type; f.value=value; return f;
 }
 async function api(path,payload,signal){
-  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(30000)};
-  if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const r=await fetch(path,options);
-  if(r.status===404&&["/api/correction","/api/product"].includes(path))
-    throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
-  const result=await r.json();
-  if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
-  return result;
+  const background=path==="/api/read"||path==="/api/context";
+  const limit=AbortSignal.timeout(signal||background?600000:30000);
+  const deadline=signal?AbortSignal.any([signal,limit]):limit;
+  let route=path,body=payload,pollFailures=0;
+  for(;;){
+    if(route!==path)await new Promise(resolve=>setTimeout(resolve,750));
+    signal?.throwIfAborted();
+    if(limit.aborted)throw Error("The reading is taking too long to return.");
+    const headers={"Content-Type":"application/json"};
+    if(background&&route===path)headers["X-Reading-Mode"]="background";
+    const options={signal:route!==path?AbortSignal.any([deadline,AbortSignal.timeout(30000)]):deadline};
+    if(body) Object.assign(options,{method:"POST",headers,body:JSON.stringify(body)});
+    let r,result;
+    try{
+      r=await fetch(route,options);
+      if(r.status===404&&["/api/correction","/api/product"].includes(path))
+        throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
+      result=await r.json();
+    }catch(e){
+      signal?.throwIfAborted();
+      if(route!==path&&!limit.aborted&&(options.signal.aborted||e.name==="TypeError")&&++pollFailures<=2)continue;
+      if(options.signal.aborted)throw Error("The reader did not respond in time.");
+      if(e.name==="TypeError")throw Error("The connection to the local reader was interrupted. Check that the Python server is still running.");
+      throw e;
+    }
+    if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
+    if(!background||r.status!==202)return result;
+    pollFailures=0;
+    route="/api/reading-status";
+    body={ticket:result.ticket};
+  }
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
@@ -56,7 +79,7 @@ let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,edit
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
-  for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
+  for(const id of ["analyze","manual","rotate","read","clear","save","prev","next","allLines"]) $(id).disabled=flag;
   $("analyze").disabled=$("read").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
@@ -110,7 +133,7 @@ async function load(files){
         const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
         // Image files remain transient. Use the browser's EXIF-oriented source
         // only when its dimensions agree with the server's validated image.
-        if(typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
+        if(typeof createImageBitmap==="function" && !(file.name||"").toLowerCase().endsWith(".pdf")){
           try{
             const bitmap=await createImageBitmap(file,{imageOrientation:"from-image"});
             if(bitmap.width===page.source_width&&bitmap.height===page.source_height){
@@ -157,6 +180,10 @@ function observations(row){
   const nearby=row.nearby_generic?["Nearby ingredient · "+row.nearby_generic+" · check association"]:[];
   if(row.unresolved_strength)nearby.push("Strength unclear");
   return [...nearby,...Object.entries(labels).filter(([k])=>fields[k]?.length).map(([k,v])=>v+" · "+fields[k].join(", ")),timing(row)].filter(Boolean);
+}
+function observedForms(row){
+  const forms=(row.field_spans||[]).filter(span=>span.field==="form").map(span=>span.value);
+  return forms.length?forms:row.fields?.form||[];
 }
 function timing(row){
   const readings=row.correctedFrequency??row.fields?.frequency??[];
@@ -374,7 +401,7 @@ function saveable({item}){
   return medicineEvidence(item) || !!item.correction;
 }
 function spellingPreview(row){
-  return !row.correction && !row.candidate && row.suggestion && row.suggestion_info && row.spelling_edits?.length;
+  return !row.correction && !row.candidate && row.suggestion && row.spelling_edits?.length;
 }
 function relatedLabel(row){
   const related=row.related_reference;
@@ -419,6 +446,8 @@ function cards(){
     el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":"Review region "+(n+1)));
     preview(b,row);
+    const form=observedForms(row);
+    if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
@@ -468,7 +497,7 @@ function cards(){
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
     if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
-    const observed=[row.fields.form,...observations(row).filter(v=>v!==timing(row))].filter(Boolean).join(" · ");
+    const observed=observations(row).filter(v=>v!==timing(row)).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction&&!row.selection&&!row.information&&!row.suggestion)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
     if(!row.correction||row.selection||row.information){
@@ -481,7 +510,8 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||
+        (spellingPreview(row)&&(row.suggestion_product?.clinical?.uses||row.suggestion_info?.uses))||"Information unavailable");
     }
   });
 }
@@ -508,6 +538,7 @@ function details(row,n,view=null){
     }
   }
   if(timing(row))el(evidence,"p",timing(row));
+  if(view?.evidence && view.evidence!==row.raw_text)el(evidence,"p","Alternative OCR · "+view.evidence);
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
@@ -521,6 +552,37 @@ function details(row,n,view=null){
       note.separate=true;d.close();cards();draw();
     });
   }
+  if(row.kind==="schedule"){
+    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
+  }else if(!row.correction||row.selection||row.information){
+    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
+    const record=view?view.example:row.product||reference?.example||(spellingPreview(row)?row.suggestion_product:null);
+    const id=record?.identity||{};
+    const primaryInfo=view?null:row.information||(spellingPreview(row)&&row.suggestion_info);
+    const info={...(reference?.information||primaryInfo||{}),...(record?.clinical||{})};
+    el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
+    if(view||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
+    if(info.scope)el(f,"p",info.scope);
+    const missing=[];
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+      if(!value){missing.push(label);continue}
+      el(f,"strong",label);el(f,"p",value);
+    }
+    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
+    el(f,"h3","Indian prices");
+    const prices=record?.prices||[];
+    const priceLines=priceLabels(prices);
+    for(const label of priceLines)el(f,"p",label);
+    if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
+    for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
+    el(f,"h3","Sources");
+    const seen=new Set();
+    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
+      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
+    }
+  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   button(evidence,"Recrop and retry",()=>{
     d.close();editing=row;showMobileView("preview");
     $("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()
@@ -597,12 +659,11 @@ function details(row,n,view=null){
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
       information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
-      related_reference:null,reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
+      related_reference:null,candidates:[],reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
   if(row.candidates?.length){
     el(f,"h3","Possible names");
-    el(f,"p","Identity confidence unavailable.");
     for(const candidate of row.candidates){
       button(f,"View "+candidate.name,()=>details(row,n,candidate));
     }
@@ -610,33 +671,6 @@ function details(row,n,view=null){
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
     el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
-  if(row.kind==="schedule"){
-    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
-  }else if(!row.correction||row.selection||row.information){
-    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
-    const record=view?view.example:row.product||reference?.example;
-    const id=record?.identity||{};
-    const info={...(reference?.information||{}),...(record?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{})};
-    el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
-    if(reference)el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
-    if(info.scope)el(f,"p",info.scope);
-    const missing=[];
-    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
-      if(!value){missing.push(label);continue}
-      el(f,"strong",label);el(f,"p",value);
-    }
-    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
-    el(f,"h3","Indian prices");
-    for(const label of priceLabels(row.product?.prices||[]))el(f,"p",label);
-    if(!row.product?.prices.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
-    for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
-    el(f,"h3","Sources");
-    const seen=new Set();
-    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
-    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
-      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
-    }
-  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
   $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
 }
