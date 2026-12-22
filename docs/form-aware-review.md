@@ -20,6 +20,8 @@ This branch is based on `develop` at `655eaf2`. It retains that branch's page se
 
 The fixtures start after OCR and are covered by `tests/test_workspace.py`. They isolate the form and matching change. They do not measure the model on new handwriting. The active seed has 93 medicine reference rows, 10 structured products, clinical content for 9 of those products, and 0 price observations. The reference rows and the structured product records serve different purposes.
 
+An in-process smoke test with the private `epoch3` checkpoint read the bundled `Paracetamol` crop as `Paracetamol`, returned sourced information and required review. A cold read took 609 seconds on this machine during testing. The browser allows up to 15 minutes per background reading while checking status over short connections. This single bundled crop is a workflow check.
+
 ## Research reviewed
 
 | Source | Relevant finding and decision |

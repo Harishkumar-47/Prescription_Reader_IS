@@ -15,7 +15,7 @@ function field(parent,title,type="text",value=""){
 }
 async function api(path,payload,signal){
   const background=path==="/api/read"||path==="/api/context";
-  const limit=AbortSignal.timeout(signal||background?600000:30000);
+  const limit=AbortSignal.timeout(background?900000:signal?600000:30000);
   const deadline=signal?AbortSignal.any([signal,limit]):limit;
   let route=path,body=payload,pollFailures=0;
   for(;;){
