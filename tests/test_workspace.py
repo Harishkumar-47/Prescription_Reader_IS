@@ -578,6 +578,11 @@ def test_structured_spelling_preview_is_never_product_selection(app):
     assert catalog.review_candidates(app.store,app.matcher,row,[],row["fields"])[0]["confidence"] is None
     for wrong in ("Cap-Crocinn 650 mg","T Crocinn 649 mg","T Crocinn 650 mcg","T Crocinn 650 mg ER"):
         assert not catalog.resolve(app.store,app.matcher,wrong).get("suggestion_product")
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET enabled=0 WHERE id!='in-crocin-650'")
+    ingredient=catalog.resolve(app.store,app.matcher,"Tab Paracetamo 650 mg")
+    assert ingredient["suggestion"]=="Paracetamol"
+    assert ingredient["suggestion_product"] is None
 
 
 def test_schedule_and_meal_evidence_preserved(app):

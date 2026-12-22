@@ -353,7 +353,10 @@ def comparison(store, matcher, active, name, fields, raw):
     example=None
     if len(compatible_rows)==1 and {"strength","form"}<=fields.keys():
         row=compatible_rows[0]
-        if not row["identity"].get("release") or fields.get("release"):
+        identity=row["identity"]
+        brand_names=[identity["brand"],*identity.get("aliases",[])]
+        if (any(normalize_name(name)==normalize_name(target) for name in brand_names)
+                and (not identity.get("release") or fields.get("release"))):
             example=row
     return dict(suggestion=target,proposed_text=edited,status="needs review",reason="similar spelling only",
                 spelling_edits=changes,suggestion_info=preview,suggestion_product=example)
