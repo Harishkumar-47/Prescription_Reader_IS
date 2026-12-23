@@ -14,7 +14,8 @@ class Node {
 }
 const nodes={};
 const document={getElementById:id=>nodes[id]??=new Node(),createElement:()=>new Node()};
-const ctx=vm.createContext({document,window:{addEventListener(){}},location:{pathname:"/"},URL,AbortSignal,
+const ctx=vm.createContext({document,window:{addEventListener(){}},location:{pathname:"/"},URL,AbortController,AbortSignal,
+ setTimeout:fn=>fn(),
  fetch:async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[]})})});
 vm.runInContext(fs.readFileSync("web/app.js","utf8"),ctx);
 vm.runInContext('items=[{page:1,status:"unreadable",fields:{},raw_text:"<script>"}];cards();details(items[0],0)',ctx);
@@ -103,6 +104,35 @@ assert.deepEqual(drawn,[50,26,70,32]);
 assert.equal(reading.box.w,250);
 console.log("List word crop and surrounding row preserved");
 
+const calls=[];
+ctx.fetch=async(url,options)=>{
+  calls.push([url,JSON.parse(options.body),options.headers["X-Reading-Mode"]]);
+  if(calls.length===2)throw new TypeError("Connection interrupted.");
+  const done=calls.length===4;
+  return {ok:true,status:done?200:202,json:async()=>done?{raw_text:"Example"}:{ticket:"reading-id",model_loading:true}};
+};
+assert.equal((await vm.runInContext('api("/api/read",{image:"fixture"})',ctx)).raw_text,"Example");
+assert.match(nodes.message.textContent,/Loading the handwriting model/);
+assert.deepEqual(calls,[
+  ["/api/read",{image:"fixture"},"background"],
+  ["/api/reading-status",{ticket:"reading-id"},undefined],
+  ["/api/reading-status",{ticket:"reading-id"},undefined],
+  ["/api/reading-status",{ticket:"reading-id"},undefined]
+]);
+ctx.fetch=async()=>{throw new TypeError("NetworkError when attempting to fetch resource.")};
+await assert.rejects(vm.runInContext('api("/api/read",{image:"fixture"})',ctx),/local reader was interrupted/);
+const cancelReading=new AbortController();
+ctx.readSignal=cancelReading.signal;
+let cancelledCalls=0;
+ctx.fetch=async()=>{
+  cancelledCalls++;
+  cancelReading.abort();
+  return {ok:true,status:202,json:async()=>({ticket:"cancelled-id"})};
+};
+await assert.rejects(vm.runInContext('api("/api/read",{image:"fixture"},readSignal)',ctx),{name:"AbortError"});
+assert.equal(cancelledCalls,1);
+console.log("Slow readings use short polls and network failures have a recovery message");
+
 vm.runInContext(`
   $("unmatched").hidden=true;
   items=["Patient name","Example","Follow up"].map((raw_text,i)=>({
@@ -165,9 +195,60 @@ assert.match(nodes.title.textContent,/Possible catalog match · Dolo 650 mg/);
 assert.ok(nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
 assert.ok(nodes.facts.children.some(x=>x.href==="https://example.org/info"));
 assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
+vm.runInContext(`
+  items=[{page:1,status:"candidate identified",raw_text:"T. Example 10 mg",fields:{form:["Tab"]},
+    field_spans:[{field:"form",raw:"T",value:"tablet"}],
+    product:{identity:{composition:{}},clinical:{uses:"Primary-only use"},
+      prices:[{product:"primary",category:"MRP",quantity:10,unit:"tablets",amount:12,currency:"INR",availability:"available",
+        retrieved:"2026-12-21",source:{url:"https://example.org/primary",publisher:"Primary"}}]}}];
+  cards();
+  details(items[0],0,{name:"Other",evidence:"T. Other 10 mg",info:{uses:"Alternative-only use"}});
+`,ctx);
+assert.ok(nodes.cards.children[0].children.some(child=>child.textContent==="Written form · tablet · check"));
+const alternateDetails=nodes.facts.children.map(child=>child.textContent);
+assert.ok(alternateDetails.includes("Alternative-only use"));
+assert.ok(alternateDetails.includes("Current price unavailable"));
+assert.ok(!alternateDetails.some(text=>text.includes("Primary-only use")||text.includes("₹12")));
+
+vm.runInContext(`items=[{page:1,fields:{form:["Cap"]},raw_text:"K",status:"catalog match unavailable"}];
+  details(items[0],0)`,ctx);
+nodes.facts.children.find(child=>child.textContent==="First letters").children[0].value="K";
+ctx.fetch=async(url,options)=>{
+  assert.equal(url,"/api/catalog-prefix");
+  assert.deepEqual(JSON.parse(options.body),{prefix:"K",form:"Cap"});
+  return {ok:true,json:async()=>({matches:[{name:"Example catalog result",info:{uses:"Sourced example"}}],total:1})};
+};
+await nodes.facts.children.find(child=>child.textContent==="Search catalog").onclick();
+await nodes.facts.children.flatMap(child=>child.children).find(child=>child.textContent==="Example catalog result").onclick();
+assert.ok(nodes.facts.children.some(child=>child.textContent==="Sourced example"));
+assert.equal(vm.runInContext("items[0].selection",ctx),undefined);
+assert.equal(vm.runInContext("items[0].candidate",ctx),undefined);
 
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(rotateBox({x:40,y:80,w:100,h:25},220))',ctx)),
   {x:115,y:40,w:25,h:100});
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(scaleBox({x:3,y:4,w:9,h:6},2,3))',ctx)),
   {x:6,y:12,w:18,h:18});
+assert.deepEqual(JSON.parse(vm.runInContext(`JSON.stringify(scaleBox(
+  {x:3,y:4,w:9,h:6,word:{x:4,y:4,w:3,h:3},context:[{x:4,y:8,w:3,h:2}]},2,3,{x:40,y:70}))`,ctx)),
+  {x:46,y:82,w:18,h:18,word:{x:48,y:82,w:6,h:9},context:[{x:48,y:94,w:6,h:6}]});
 assert.match(vm.runInContext('timing({fields:{frequency:["1/2-0-1/2"]}})',ctx),/morning 1\/2 · afternoon 0 · night 1\/2/);
+
+const scanRequests=[];
+document.createElement=()=>Object.assign(new Node(),{
+  getContext:()=>({drawImage(){}}),
+  toDataURL(){return "data:image/jpeg;base64,"+this.width+"x"+this.height}
+});
+ctx.fetch=async(url,options)=>{
+  scanRequests.push([url,JSON.parse(options.body).image]);
+  return {ok:true,json:async()=>url==="/api/locate"?
+    {mode:"line proposals",regions:[{x:5,y:7,w:35,h:12}]}:
+    {fields:{},raw_text:"Example",status:"needs review"}};
+};
+const scopedId=await vm.runInContext(`
+  draw=()=>{};cards=()=>{};
+  pages=[{c:{width:128,height:128},words:[],rotation:0},{c:{width:128,height:128},words:[],rotation:0}];
+  items=[];
+  analyze({page:1,box:{x:20,y:30,w:80,h:70}}).then(()=>items[0].item_id)
+`,ctx);
+assert.deepEqual(scanRequests,[["/api/locate","80x70"],["/api/read","35x12"]]);
+assert.equal(scopedId,"2-0-25-37-35-12");

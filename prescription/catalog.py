@@ -164,12 +164,20 @@ PATTERNS = {
     "time_of_day":r"\b(?:morning|afternoon|evening|night|bedtime)\b",
     "meal_instruction":r"\b(?:(?:before|after|with) (?:food|meals?|breakfast|lunch|dinner)|(?:on (?:an )?)?empty stomach)\b",
     "route":r"\b(?:oral|orally|PO|IV|IM|topical)\b",
-    "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection)\b",
+    "form":r"\b(?:tablet|tab|capsule|cap|syp|syrup|suspension|liquid|injection|cream|ointment|gel|drops)\b",
     "release":r"\b(?:SR|ER|CR|XR|MR|fast release)\b",
 }
 
 
-ALIASES={"syp":"syrup","tab":"tablet","cap":"capsule","po":"oral","orally":"oral"}
+ALIASES={
+    "t":"tablet","tab":"tablet","cap":"capsule","syp":"syrup","syr":"syrup",
+    "susp":"suspension","inj":"injection","oint":"ointment","po":"oral","orally":"oral",
+}
+LEADING_FORM = re.compile(
+    r"^(t(?=[.\s])|tab(?:let)?|cap(?:sule)?|syp|syr(?:up)?|susp(?:ension)?|"
+    r"inj(?:ection)?|oint(?:ment)?|liquid|cream|gel|drops)"
+    r"\b(?:[.:-]\s*|\s+[-:]?\s*)(?=[A-Za-z])", re.I,
+)
 NUMBER=r"\d+(?:\.\d+)?"
 
 
@@ -216,17 +224,19 @@ def parse_spans(raw):
     if prefix:
         text=text[prefix.end():]
         offsets=offsets[prefix.end():]
-    leading_form=re.match(r"^T\.\s*(?=[A-Za-z])",text,re.I)
+    leading_form=LEADING_FORM.match(text)
     # A bare three-digit suffix before "tablet" is ambiguous. Retain the
     # number as evidence, never as a tablet count or an assumed mg value.
     remaining=list(text)
     fields={}
     spans=[]
     if leading_form:
-        fields["form"]=["Tab"]
-        remaining[:2]="  "
-        spans.append(dict(field="form",raw=raw[offsets[0]:offsets[1]+1],
-                          start=offsets[0],end=offsets[1]+1,value="tablet",status="observed"))
+        form=leading_form[1]
+        left,right=offsets[0],offsets[len(form)-1]+1
+        fields["form"]=["Tab" if form.casefold()=="t" else form]
+        remaining[:leading_form.end()]=" "*leading_form.end()
+        spans.append(dict(field="form",raw=raw[left:right],start=left,end=right,
+                          value=canonical(form),status="observed"))
     for key,pattern in PATTERNS.items():
         for match in re.finditer(pattern,text,re.I):
             start,end=match.span()
@@ -272,7 +282,7 @@ def field_value(key, text):
         return components({"observed":text})[0],"observed"
     if key == "weekdays":
         return [day[:3].lower() for day in re.findall(WEEKDAY,text,re.I)],"observed"
-    return text.casefold(),"observed"
+    return canonical(text) if key=="form" else text.casefold(),"observed"
 
 
 def product_names(identity):
@@ -296,6 +306,41 @@ def compatible(identity, fields):
                for key in ("strength", "form", "release", "route"))
 
 
+def compatible_products(rows, fields):
+    """Filter enabled product records by the written form and other evidence."""
+    return [row for row in rows if compatible(row["identity"], fields)]
+
+
+def browse_prefix(store, prefix, form=""):
+    """Browse local references using letters entered by the reviewer."""
+    if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z][A-Za-z -]{0,29}", prefix.strip()):
+        raise ValueError("Enter the first letters you can read.")
+    if not isinstance(form, str) or len(form) > 40:
+        raise ValueError("Invalid written form.")
+    prefix = normalize_name(prefix)
+    active = products(store)
+    names = {normalize_name(row["identity"]["brand"]) for row in active.values()}
+    matches = []
+    for row in active.values():
+        identity = row["identity"]
+        if form and canonical(identity["form"]) != canonical(form):
+            continue
+        if any(normalize_name(name).startswith(prefix) for name in product_names(identity)):
+            matches.append(dict(name=identity["brand"], example=row))
+    if not form:
+        for reference in store.reference_entries():
+            name = reference["name"]
+            key = normalize_name(name)
+            if key in names or not key.startswith(prefix):
+                continue
+            info = store.lookup_information(name)
+            if info:
+                matches.append(dict(name=name, info=info))
+    matches.sort(key=lambda record: (record["name"].casefold(),
+                                    record.get("example", {}).get("identity", {}).get("id", "")))
+    return {"matches": matches[:8], "total": len(matches)}
+
+
 def comparison(store, matcher, active, name, fields, raw):
     """Rank spellings together, then check evidence before offering an edit."""
     if len(name)<MIN_LEGACY_NAME_LENGTH or not re.fullmatch(r"[A-Za-z]+(?:[ -][A-Za-z]+)*",name):
@@ -309,10 +354,11 @@ def comparison(store, matcher, active, name, fields, raw):
     target=match["medicine_name"]
     if match["reason"]!="fuzzy_reference_match" or len(target)<MIN_LEGACY_NAME_LENGTH:
         return {}
-    linked=[p["identity"] for p in active
+    linked=[p for p in active
             if any(normalize_name(n)==normalize_name(target) for n in product_names(p["identity"]))]
+    compatible_rows=compatible_products(linked,fields)
     if linked:
-        if not any(compatible(i,fields) for i in linked):
+        if not compatible_rows:
             return {}
     elif fields:
         return {}
@@ -334,8 +380,16 @@ def comparison(store, matcher, active, name, fields, raw):
                   before=name[op.src_pos:op.src_pos+1] if op.tag!="insert" else "",
                   after=target[op.dest_pos:op.dest_pos+1] if op.tag!="delete" else "") for op in edits]
     preview=store.lookup_information(target) if not fields and not linked else None
+    example=None
+    if len(compatible_rows)==1 and {"strength","form"}<=fields.keys():
+        row=compatible_rows[0]
+        identity=row["identity"]
+        brand_names=[identity["brand"],*identity.get("aliases",[])]
+        if (any(normalize_name(name)==normalize_name(target) for name in brand_names)
+                and (not identity.get("release") or fields.get("release"))):
+            example=row
     return dict(suggestion=target,proposed_text=edited,status="needs review",reason="similar spelling only",
-                spelling_edits=changes,suggestion_info=preview)
+                spelling_edits=changes,suggestion_info=preview,suggestion_product=example)
 
 
 def related_reference(store, matcher, active, raw, fields):
@@ -425,7 +479,7 @@ def resolve(store, matcher, raw):
     if choices or generic:
         ingredient_only=not choices
         rows=choices or generic
-        options=[row for row in rows if compatible(row["identity"],fields)]
+        options=compatible_products(rows,fields)
         candidate=next(iter(rows[0]["identity"]["composition"])) if ingredient_only else rows[0]["identity"]["brand"]
         result.update(candidate=candidate,status="needs review",
                       reason="ingredient only" if ingredient_only else "verify strength, formulation and route")
@@ -476,7 +530,8 @@ def review_candidates(store,matcher,primary,hypotheses,observed):
         if hypothesis.get("truncated"):
             continue
         row=primary if i==0 else resolve(store,matcher,hypothesis["text"])
-        if i and any(observed.get(k)!=row["fields"].get(k) and observed.get(k) for k in guarded):
+        if i and any([canonical(v) for v in observed[k]]!=
+                     [canonical(v) for v in row["fields"].get(k,[])] for k in guarded if observed.get(k)):
             continue
         # An alternate beam cannot override explicitly read numbers or a
         # multi-ingredient/alternative expression.
@@ -491,7 +546,7 @@ def review_candidates(store,matcher,primary,hypotheses,observed):
         output.append(dict(name=name,evidence=hypothesis["text"],method=hypothesis.get("method","greedy"),
                            confidence=None,status="review required",
                            info=row.get("information") or row.get("suggestion_info") or related.get("information"),
-                           example=row.get("product") or related.get("example")))
+                           example=row.get("product") or row.get("suggestion_product") or related.get("example")))
         if len(output)==3:
             break
     return output

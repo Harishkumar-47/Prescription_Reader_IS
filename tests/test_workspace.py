@@ -527,6 +527,80 @@ def test_instruction_words_stay_out_of_name(text,name):
     assert catalog.parse(text)[0]==name
 
 
+def test_prefix_catalog_browse_returns_references_without_resolving_the_crop(app):
+    browse=lambda prefix,form="":app.workspace.dispatch("/api/catalog-prefix",
+        {"prefix":prefix,"form":form},"")
+    results=browse("cro","tab")
+    assert results["total"]==2
+    assert {row["example"]["identity"]["id"] for row in results["matches"]}=={"in-crocin-500","in-crocin-650"}
+    assert all("candidate" not in row and "confidence" not in row for row in results["matches"])
+    assert browse("cro","syrup")=={"matches":[],"total":0}
+    assert browse("D","tablet")["matches"][0]["name"]=="Dolo"
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET enabled=0 WHERE id='in-dolo-650'")
+    assert not browse("Dolo")["matches"]
+    with pytest.raises(ValueError,match="first letters"):
+        browse("1-0-1")
+
+
+@pytest.mark.parametrize("raw,name,form",[
+    ("T Dolo 650 mg","Dolo","tablet"),
+    ("1) T. Dolo 650 mg","Dolo","tablet"),
+    ("Syp- Example 5 ml","Example","syrup"),
+    ("Syr: Example 5 ml","Example","syrup"),
+    ("Cap-Ocid 20 mg","Ocid","capsule"),
+    ("Susp. Example 120 mg/5 ml","Example","suspension"),
+    ("Oint: Example","Example","ointment"),
+    ("Inj. Example","Example","injection"),
+    ("Example cream","Example","cream"),
+])
+def test_written_form_labels_preserve_names_and_evidence(raw,name,form):
+    parsed,fields,spans=catalog.parse_spans(raw)
+    assert parsed==name
+    span,=[item for item in spans if item["field"]=="form"]
+    assert span["value"]==catalog.canonical(fields["form"][0])==form
+    assert raw[span["start"]:span["end"]]==span["raw"]
+    if "/" in raw:
+        assert "dose" not in fields
+
+
+@pytest.mark.parametrize("text,product",[
+    ("T Dolo 650 mg","in-dolo-650"),
+    ("1) T. Dolo 650 mg","in-dolo-650"),
+    ("Cap-Ocid 20 mg","in-ocid-20"),
+    ("Tab-Crocin 500 mg","in-crocin-500"),
+    ("Tab.Crocin 650 mg","in-crocin-650"),
+    ("Cap-Dolo 650 mg",None),
+    ("Syp: Dolo 650 mg",None),
+    ("T Dolo 500 mg",None),
+    ("Cap-Ocid 20 mcg",None),
+    ("Tab-Crocin 500 mg ER",None),
+    ("Cap-Ocid or Crocin 20 mg",None),
+    ("Clinic header",None),
+    ("Xqwertina",None),
+])
+def test_written_form_and_strength_must_agree_with_catalog(app,text,product):
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert (row["product"]["identity"]["id"] if row["product"] else None)==product
+    assert row["raw_text"]==text and row["review_required"]
+
+
+def test_structured_spelling_preview_is_never_product_selection(app):
+    raw="Tab-Crocinn 650 mg"
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert row["suggestion"]=="Crocin" and row["proposed_text"]=="Tab-Crocin 650 mg"
+    assert row["suggestion_product"]["identity"]["id"]=="in-crocin-650"
+    assert not row["candidate"] and not row["product"] and row["options"]==[]
+    assert catalog.review_candidates(app.store,app.matcher,row,[],row["fields"])[0]["confidence"] is None
+    for wrong in ("Cap-Crocinn 650 mg","T Crocinn 649 mg","T Crocinn 650 mcg","T Crocinn 650 mg ER"):
+        assert not catalog.resolve(app.store,app.matcher,wrong).get("suggestion_product")
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET enabled=0 WHERE id!='in-crocin-650'")
+    ingredient=catalog.resolve(app.store,app.matcher,"Tab Paracetamo 650 mg")
+    assert ingredient["suggestion"]=="Paracetamol"
+    assert ingredient["suggestion_product"] is None
+
+
 def test_schedule_and_meal_evidence_preserved(app):
     text="Tab. Dolo 650 mg 1-0-0 x 7 days after food"
     row=catalog.resolve(app.store,app.matcher,text)

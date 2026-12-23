@@ -33,12 +33,17 @@ test('real local OCR through application',async({page})=>{
     await page.locator('#files').setInputFiles(fixture.image);
     await expect(page.locator('#message')).toContainText('orientation');
     const responses=[];
-    const collect=response=>{if(response.url().endsWith('/api/read'))responses.push(response.json())};
+    const collect=response=>{
+      // Context jobs run after all name reads. Collect completed name reads only.
+      if(response.status()===200 && response.url().endsWith('/api/reading-status')){
+        responses.push(response.json().then(body=>Object.hasOwn(body,'raw_text') ? body : null));
+      }
+    };
     page.on('response',collect);
     await page.locator('#analyze').click();
     await expect(page.locator('#message')).toContainText('Review each',{timeout:620000});
     page.off('response',collect);
-    const readings=await Promise.all(responses);
+    const readings=(await Promise.all(responses)).filter(Boolean);
     expect(readings).toHaveLength(fixture.items.length);
     expect(readings.length).toBeGreaterThan(0);
     await expect(page.locator('.card')).toHaveCount(readings.length);
@@ -54,6 +59,36 @@ test('real local OCR through application',async({page})=>{
 
 test.describe('deterministic browser checks',()=>{
   test.skip(real,'Run without REAL_MODEL');
+
+  test('bundled handwriting sample opens in the preview', async ({page})=>{
+    await page.goto('/');
+    await page.locator('#sample').click();
+    await expect(page.locator('#workspace')).toBeVisible();
+    await expect(page.locator('#message')).toContainText('Check page orientation');
+  });
+  test('selected list submits only the crop and keeps page coordinates',async({page})=>{
+    let preview;
+    await page.route('**/api/locate',route=>{
+      preview=route.request().postDataJSON().image;
+      return route.fulfill({json:{mode:'line proposals',regions:[{x:5,y:7,w:35,h:12}]}});
+    });
+    await page.route('**/api/read',route=>route.fulfill({json:{
+      status:'catalog match unavailable',raw_text:'',fields:{}
+    }}));
+    await page.goto('/');
+    await page.locator('#files').setInputFiles(upload);
+    await page.locator('#manual').click();
+    for(const [i,value] of [20,30,80,70].entries())await page.locator('#coords input').nth(i).fill(String(value));
+    await page.locator('#scanSelection').click();
+    await expect(page.locator('[data-item-id="1-0-25-37-35-12"]')).toBeVisible();
+    const dimensions=await page.evaluate(async data=>{
+      const image=new Image();
+      image.src='data:image/jpeg;base64,'+data;
+      await image.decode();
+      return [image.width,image.height];
+    },preview);
+    expect(dimensions).toEqual([80,70]);
+  });
   test('real page parsing, mock OCR responses only',async({page},testInfo)=>{
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/api/read',r=>r.fulfill({json:{status:'candidate identified',candidate:'Example',raw_text:'Example',fields:{form:['tablet']},
@@ -90,7 +125,7 @@ test.describe('deterministic browser checks',()=>{
     const buffer=execFileSync('.venv/bin/python',['-c','from PIL import Image;import sys,io;b=io.BytesIO();i=Image.new("RGB",(100,160),"white");i.save(b,"PDF",save_all=True,append_images=[i]);sys.stdout.buffer.write(b.getvalue())']);
     await page.locator('#files').setInputFiles({name:'blank.pdf',mimeType:'application/pdf',buffer});
     await page.locator('#next').click();await expect(page.locator('#page')).toHaveText('Page 2 of 2');
-    await page.locator('#analyze').click();await expect(page.locator('#message')).toContainText('No lines');
+    await page.locator('#analyze').click();await expect(page.locator('#message')).toContainText('Select a tighter area');
     for(const type of ['paste','drop']){
       await page.evaluate(({type,data})=>{
         const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'sample.jpg',{type:'image/jpeg'}));

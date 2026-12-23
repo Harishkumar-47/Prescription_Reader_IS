@@ -3,8 +3,11 @@
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from app import Application, make_handler
@@ -49,13 +52,16 @@ class AppTests(unittest.TestCase):
             archive.writestr("medicine_ocr_best/training_history.json", json.dumps({"best_epoch": 1, "history": [{}]}))
         self.app = Application(self.root, FakeRecognizer())
 
-    def request(self, method, path, payload=None, origin=None, content_type="application/json"):
+    def request(self, method, path, payload=None, origin=None, content_type="application/json",
+                *, handler=None, background=False):
         body = json.dumps(payload).encode() if payload is not None else b""
         headers = [f"{method} {path} HTTP/1.0", "Host: 127.0.0.1:8000", f"Content-Length: {len(body)}", f"Content-Type: {content_type}"]
         if origin:
             headers.append(f"Origin: {origin}")
+        if background:
+            headers.append("X-Reading-Mode: background")
         socket = FakeSocket(("\r\n".join(headers) + "\r\n\r\n").encode() + body)
-        handler = make_handler(self.app)
+        handler = handler or make_handler(self.app)
         handler.log_message = lambda *args: None
         handler(socket, ("127.0.0.1", 1234), None)
         head, data = bytes(socket.response).split(b"\r\n\r\n", 1)
@@ -104,6 +110,66 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.app.store.records(), [])
         self.assertEqual(self.request("GET","/api/export")[0],404)
         self.assertEqual(self.request("POST","/api/review",{})[0],403)
+
+    def test_disconnected_client_does_not_trigger_second_response(self):
+        for failed_write in (1, 2):
+            for error in (BrokenPipeError, ConnectionResetError):
+                with self.subTest(failed_write=failed_write, error=error):
+                    writes = 0
+                    sendall = FakeSocket.sendall
+
+                    def disconnect(socket, data):
+                        nonlocal writes
+                        writes += 1
+                        if writes >= failed_write:
+                            raise error
+                        sendall(socket, data)
+
+                    with patch.object(FakeSocket, "sendall", disconnect):
+                        body = b'{"image":"test-image"}'
+                        request = (
+                            b"POST /api/recognize HTTP/1.0\r\n"
+                            b"Host: 127.0.0.1:8000\r\n"
+                            b"Content-Type: application/json\r\n"
+                            + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                            + body
+                        )
+                        make_handler(self.app)(FakeSocket(request), ("127.0.0.1", 1234), None)
+                    self.assertEqual(writes, failed_write)
+
+    def test_background_read_can_finish_after_submission_connection_closes(self):
+        release = Event()
+        self.addCleanup(release.set)
+
+        def read(path, payload, token):
+            self.assertEqual((path, payload, token), ("/api/read", {"image": "fixture"}, ""))
+            if not release.wait(5):
+                raise RuntimeError("Test did not release the reader.")
+            return {"raw_text": "Aceta"}
+
+        handler = make_handler(self.app)
+        with patch.object(self.app.workspace, "dispatch", read):
+            status, body = self.request("POST", "/api/read", {"image": "fixture"},
+                                        handler=handler, background=True)
+            self.assertEqual(status, 202)
+            ticket = json.loads(body)
+            with patch.object(self.app.recognizer, "loading", True, create=True):
+                pending_status, pending_body = self.request("POST", "/api/reading-status", ticket, handler=handler)
+                self.assertEqual(pending_status, 202)
+                self.assertTrue(json.loads(pending_body)["model_loading"])
+            self.assertEqual(self.request("POST", "/api/reading-status", ticket,
+                                          origin="https://example.org", handler=handler)[0], 403)
+            self.assertEqual(self.request("POST", "/api/read", {"image": "fixture"},
+                                          handler=handler, background=True)[0], 503)
+            release.set()
+            until = time.monotonic() + 3
+            while time.monotonic() < until:
+                status, body = self.request("POST", "/api/reading-status", ticket, handler=handler)
+                if status != 202:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {"raw_text": "Aceta"})
 
     def test_unreviewed_predictions_are_excluded_from_export(self):
         self.app.action("/api/recognize", {"image": "test-image"})

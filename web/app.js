@@ -14,14 +14,42 @@ function field(parent,title,type="text",value=""){
   const f=el(el(parent,"label",title),"input"); f.type=type; f.value=value; return f;
 }
 async function api(path,payload,signal){
-  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(30000)};
-  if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const r=await fetch(path,options);
-  if(r.status===404&&["/api/correction","/api/product"].includes(path))
-    throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
-  const result=await r.json();
-  if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
-  return result;
+  const background=path==="/api/read"||path==="/api/context";
+  const started=Date.now(), activity=$("message").textContent;
+  const limit=AbortSignal.timeout(background?900000:signal?600000:30000);
+  const deadline=signal?AbortSignal.any([signal,limit]):limit;
+  let route=path,body=payload,pollFailures=0;
+  for(;;){
+    if(route!==path)await new Promise(resolve=>setTimeout(resolve,750));
+    signal?.throwIfAborted();
+    if(limit.aborted)throw Error("The reading is taking too long to return.");
+    const headers={"Content-Type":"application/json"};
+    if(background&&route===path)headers["X-Reading-Mode"]="background";
+    const options={signal:route!==path?AbortSignal.any([deadline,AbortSignal.timeout(30000)]):deadline};
+    if(body) Object.assign(options,{method:"POST",headers,body:JSON.stringify(body)});
+    let r,result;
+    try{
+      r=await fetch(route,options);
+      if(r.status===404&&["/api/correction","/api/product"].includes(path))
+        throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
+      result=await r.json();
+    }catch(e){
+      signal?.throwIfAborted();
+      if(route!==path&&!limit.aborted&&(options.signal.aborted||e.name==="TypeError")&&++pollFailures<=2)continue;
+      if(options.signal.aborted)throw Error("The reader did not respond in time.");
+      if(e.name==="TypeError")throw Error("The connection to the local reader was interrupted. Check that the Python server is still running.");
+      throw e;
+    }
+    if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
+    if(!background||r.status!==202)return result;
+    signal?.throwIfAborted();
+    const elapsed=Math.floor((Date.now()-started)/1000);
+    if(result.model_loading)msg("Loading the handwriting model · "+elapsed+" s");
+    else if(elapsed>=2)msg((activity||"Reading handwriting")+" · "+elapsed+" s");
+    pollFailures=0;
+    route="/api/reading-status";
+    body={ticket:result.ticket};
+  }
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
@@ -56,8 +84,8 @@ let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,edit
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
-  for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
-  $("analyze").disabled=$("read").disabled=flag||unavailable;
+  for(const id of ["analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines"]) $(id).disabled=flag;
+  $("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
 }
@@ -75,11 +103,18 @@ function cropPayload(canvas){
   const png=canvas.toDataURL("image/png").split(",")[1];
   return png.length<=11184810?png:jpeg(canvas);
 }
-function scaleBox(box,sx,sy){
+function scaleBox(box,sx,sy,offset={x:0,y:0}){
   const x=Math.round(box.x*sx),y=Math.round(box.y*sy);
-  return {...box,x,y,w:Math.round((box.x+box.w)*sx)-x,h:Math.round((box.y+box.h)*sy)-y,
-    ...(box.word?{word:scaleBox(box.word,sx,sy)}:{}),
-    ...(box.context?{context:box.context.map(region=>scaleBox(region,sx,sy))}:{})};
+  return {...box,x:x+offset.x,y:y+offset.y,w:Math.round((box.x+box.w)*sx)-x,h:Math.round((box.y+box.h)*sy)-y,
+    ...(box.word?{word:scaleBox(box.word,sx,sy,offset)}:{}),
+    ...(box.context?{context:box.context.map(region=>scaleBox(region,sx,sy,offset))}:{})};
+}
+function cropCanvas(source,{x,y,w,h}){
+  if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>source.width||y+h>source.height)
+    throw Error("Keep the crop within the page.");
+  const cut=document.createElement("canvas");cut.width=w;cut.height=h;
+  cut.getContext("2d").drawImage(source,x,y,w,h,0,0,w,h);
+  return cut;
 }
 function pagePreview(source){
   const factor=Math.min(1,1800/Math.max(source.width,source.height));
@@ -110,7 +145,7 @@ async function load(files){
         const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
         // Image files remain transient. Use the browser's EXIF-oriented source
         // only when its dimensions agree with the server's validated image.
-        if(typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
+        if(typeof createImageBitmap==="function" && !(file.name||"").toLowerCase().endsWith(".pdf")){
           try{
             const bitmap=await createImageBitmap(file,{imageOrientation:"from-image"});
             if(bitmap.width===page.source_width&&bitmap.height===page.source_height){
@@ -157,6 +192,10 @@ function observations(row){
   const nearby=row.nearby_generic?["Nearby ingredient · "+row.nearby_generic+" · check association"]:[];
   if(row.unresolved_strength)nearby.push("Strength unclear");
   return [...nearby,...Object.entries(labels).filter(([k])=>fields[k]?.length).map(([k,v])=>v+" · "+fields[k].join(", ")),timing(row)].filter(Boolean);
+}
+function observedForms(row){
+  const forms=(row.field_spans||[]).filter(span=>span.field==="form").map(span=>span.value);
+  return forms.length?forms:row.fields?.form||[];
 }
 function timing(row){
   const readings=row.correctedFrequency??row.fields?.frequency??[];
@@ -285,9 +324,7 @@ async function readContext(item,signal){
 }
 async function read(i,box,source,signal){
   const {c,words,rotation}=pages[i],{x,y,w,h}=box.word||box;
-  if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>c.width||y+h>c.height)throw Error("Keep the crop within the page.");
-  const cut=document.createElement("canvas");cut.width=w;cut.height=h;
-  cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
+  const cut=cropCanvas(c,box.word||box);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
   const result=await api("/api/read",{image:cropPayload(cut),pdf,alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
@@ -313,22 +350,25 @@ $("read").onclick=()=>work(async signal=>{
   if(!medicineEvidence(item))$("unmatched").hidden=false;
   active=item;show(index);cards();msg("Check the new reading.");
 });
-$("analyze").onclick=()=>work(async signal=>{
-  let errors=0,last="",count=0;const warnings=new Set();
+$("analyze").onclick=()=>analyze();
+$("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
+function analyze(scope=null){return work(async signal=>{
+  let errors=0,last="",count=0;const warnings=new Set(scope?["Reviewed the selected area only."]:[]);
   active=null;cards();
   const allLines=$("allLines").checked;
-  for(let i=0;i<pages.length;i++){
+  for(const i of scope?[scope.page]:pages.keys()){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
-      const source=pages[i].c,preview=pagePreview(source);
+      const page=pages[i].c,source=scope?cropCanvas(page,scope.box):page,preview=pagePreview(source);
       const layout=await api("/api/locate",{image:jpeg(preview),all_lines:allLines},signal);
       const {mode,truncated,quality=[]}=layout;
-      const regions=layout.regions.map(box=>scaleBox(box,source.width/preview.width,source.height/preview.height));
+      const regions=layout.regions.map(box=>scaleBox(box,source.width/preview.width,source.height/preview.height,scope?.box));
       signal.throwIfAborted();
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
-      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
+      if(regions.length)items=items.filter(a=>a.page!==i+1||(scope&&!overlaps(a.box,scope.box))||
+        a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
       for(const [n,box] of regions.entries()){
         if([...items,...excluded].some(r=>r.page===i+1&&(sameEntry(r.box,box)||sameEntry(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
@@ -338,14 +378,16 @@ $("analyze").onclick=()=>work(async signal=>{
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  const nearby=items.filter(row=>row.box?.context?.length&&!row.context_readings&&!row.error);
+  const nearby=items.filter(row=>(!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box)))&&
+    row.box?.context?.length&&!row.context_readings&&!row.error);
   for(const [i,row] of nearby.entries()){
     msg("Checking strengths and directions · item "+(i+1)+" of "+nearby.length);
     try{await readContext(row,signal);cards()}
     catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region."].join(" "));
-});
+  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":
+    "Select a tighter area around the medicine list, or read one name."].join(" "));
+})}
 function composition(row){
   const id=row.product?.identity;
   return id?Object.entries(id.composition).map(([k,v])=>k+" "+v).join(" + "):row.information?.generic_name;
@@ -374,7 +416,7 @@ function saveable({item}){
   return medicineEvidence(item) || !!item.correction;
 }
 function spellingPreview(row){
-  return !row.correction && !row.candidate && row.suggestion && row.suggestion_info && row.spelling_edits?.length;
+  return !row.correction && !row.candidate && row.suggestion && row.spelling_edits?.length;
 }
 function relatedLabel(row){
   const related=row.related_reference;
@@ -419,6 +461,8 @@ function cards(){
     el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":"Review region "+(n+1)));
     preview(b,row);
+    const form=observedForms(row);
+    if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
@@ -468,7 +512,7 @@ function cards(){
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
     if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
-    const observed=[row.fields.form,...observations(row).filter(v=>v!==timing(row))].filter(Boolean).join(" · ");
+    const observed=observations(row).filter(v=>v!==timing(row)).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction&&!row.selection&&!row.information&&!row.suggestion)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
     if(!row.correction||row.selection||row.information){
@@ -481,7 +525,8 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||
+        (spellingPreview(row)&&(row.suggestion_product?.clinical?.uses||row.suggestion_info?.uses))||"Information unavailable");
     }
   });
 }
@@ -508,6 +553,7 @@ function details(row,n,view=null){
     }
   }
   if(timing(row))el(evidence,"p",timing(row));
+  if(view?.evidence && view.evidence!==row.raw_text)el(evidence,"p","Alternative OCR · "+view.evidence);
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
@@ -521,6 +567,37 @@ function details(row,n,view=null){
       note.separate=true;d.close();cards();draw();
     });
   }
+  if(row.kind==="schedule"){
+    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
+  }else if(view||!row.correction||row.selection||row.information){
+    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
+    const record=view?view.example:row.product||reference?.example||(spellingPreview(row)?row.suggestion_product:null);
+    const id=record?.identity||{};
+    const primaryInfo=view?null:row.information||(spellingPreview(row)&&row.suggestion_info);
+    const info={...(reference?.information||primaryInfo||{}),...(record?.clinical||{})};
+    el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
+    if(view||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
+    if(info.scope)el(f,"p",info.scope);
+    const missing=[];
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+      if(!value){missing.push(label);continue}
+      el(f,"strong",label);el(f,"p",value);
+    }
+    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
+    el(f,"h3","Indian prices");
+    const prices=record?.prices||[];
+    const priceLines=priceLabels(prices);
+    for(const label of priceLines)el(f,"p",label);
+    if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
+    for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
+    el(f,"h3","Sources");
+    const seen=new Set();
+    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
+      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
+    }
+  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   button(evidence,"Recrop and retry",()=>{
     d.close();editing=row;showMobileView("preview");
     $("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()
@@ -547,6 +624,29 @@ function details(row,n,view=null){
     }catch(error){
       if(row.lookup===request)feedback.textContent=error.message;
     }
+  }
+  if(view?.catalogSearch)button(f,"Back to this reading",()=>details(row,n));
+  else if(row.kind!=="schedule"&&!row.product){
+    el(f,"h3","Search by the letters you can read");
+    const letters=field(f,"First letters");letters.maxLength=30;
+    const forms=observedForms(row);
+    const useForm=forms.length===1?field(f,"Filter by written form · "+forms[0],"checkbox"):null;
+    if(useForm)useForm.checked=true;
+    const matches=el(f,"div");
+    button(f,"Search catalog",async()=>{
+      matches.replaceChildren();
+      const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:useForm?.checked?forms[0]:""});
+      if(!result)return;
+      if(!result.matches.length){el(matches,"p","No catalog names start with those letters. Try a shorter prefix or check the crop.");return}
+      el(matches,"p",result.total>result.matches.length?
+        "Showing "+result.matches.length+" of "+result.total+" catalog entries. Enter more letters to narrow the list.":
+        "Catalog entries to compare with the original.");
+      for(const match of result.matches){
+        const identity=match.example?.identity;
+        const text=[match.name,identity?.strength,identity?.form,identity?.release].filter(Boolean).join(" · ");
+        button(matches,text,()=>details(row,n,{...match,catalogSearch:true}));
+      }
+    });
   }
   if(row.options?.length){
     el(f,"h3",row.reason==="ingredient only"?"Catalog products with this ingredient":"Explicit product choice · unverified");
@@ -597,12 +697,11 @@ function details(row,n,view=null){
     if(!result)return;
     Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
       information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
-      related_reference:null,reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
+      related_reference:null,candidates:[],reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
   if(row.candidates?.length){
     el(f,"h3","Possible names");
-    el(f,"p","Identity confidence unavailable.");
     for(const candidate of row.candidates){
       button(f,"View "+candidate.name,()=>details(row,n,candidate));
     }
@@ -610,33 +709,6 @@ function details(row,n,view=null){
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
     el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
-  if(row.kind==="schedule"){
-    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
-  }else if(!row.correction||row.selection||row.information){
-    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
-    const record=view?view.example:row.product||reference?.example;
-    const id=record?.identity||{};
-    const info={...(reference?.information||{}),...(record?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{})};
-    el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
-    if(reference)el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
-    if(info.scope)el(f,"p",info.scope);
-    const missing=[];
-    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
-      if(!value){missing.push(label);continue}
-      el(f,"strong",label);el(f,"p",value);
-    }
-    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
-    el(f,"h3","Indian prices");
-    for(const label of priceLabels(row.product?.prices||[]))el(f,"p",label);
-    if(!row.product?.prices.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
-    for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
-    el(f,"h3","Sources");
-    const seen=new Set();
-    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
-    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
-      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
-    }
-  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
   $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
 }

@@ -21,6 +21,31 @@ class Recognizer:
         self.model = None
         self.processor = None
         self.digest = None
+        self.loading = False
+
+    def load(self):
+        """Load the configured checkpoint once, without a prescription crop."""
+        with self.lock:
+            if self.model is not None:
+                return
+            self.loading = True
+            try:
+                import torch
+                from transformers import TrOCRProcessor, VisionEncoderDecoderModel
+
+                weights = sorted(self.model_path.glob("*.safetensors"))
+                if len(weights) != 1:
+                    raise RuntimeError("Expected one installed safetensors checkpoint.")
+                with weights[0].open("rb") as handle:
+                    digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                processor = TrOCRProcessor.from_pretrained(str(self.model_path), local_files_only=True, use_fast=False)
+                model = VisionEncoderDecoderModel.from_pretrained(str(self.model_path), local_files_only=True, use_safetensors=True)
+                self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                self.processor = processor
+                self.model = model.to(self.device).eval()
+                self.digest = digest
+            finally:
+                self.loading = False
 
     def predict(self, encoded_image):
         if missing_dependencies():
@@ -35,9 +60,6 @@ class Recognizer:
             raise ValueError("The image could not be read. Choose another image.") from exc
 
         from PIL import Image, ImageOps, UnidentifiedImageError
-        import torch
-        from transformers import TrOCRProcessor, VisionEncoderDecoderModel
-
         try:
             with Image.open(io.BytesIO(raw)) as original:
                 if original.width * original.height > 16_000_000:
@@ -53,22 +75,11 @@ class Recognizer:
 
     def predict_images(self,images, *, alternatives=False):
         """Bounded internal batches of already validated instruction crops."""
-        import torch
-        from transformers import TrOCRProcessor, VisionEncoderDecoderModel
         if not 1<=len(images)<=4:
             raise ValueError("Expected one to four crops")
+        self.load()
+        import torch
         with self.lock:
-            if self.model is None:
-                weights=sorted(self.model_path.glob("*.safetensors"))
-                if len(weights)!=1:
-                    raise RuntimeError("Expected one installed safetensors checkpoint.")
-                with weights[0].open("rb") as handle:
-                    digest=hashlib.file_digest(handle,"sha256").hexdigest()
-                self.processor = TrOCRProcessor.from_pretrained(str(self.model_path), local_files_only=True, use_fast=False)
-                model = VisionEncoderDecoderModel.from_pretrained(str(self.model_path), local_files_only=True,use_safetensors=True)
-                self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-                self.model=model.to(self.device).eval()
-                self.digest=digest
             pixels = self.processor(images=images, return_tensors="pt").pixel_values.to(self.device)
             with torch.inference_mode():
                 if alternatives:
