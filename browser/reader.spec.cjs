@@ -262,3 +262,37 @@ test('mocked name and context remain distinct from manual timing review',async({
   await expect(page.locator('#detail')).toContainText('Amodipine');
   await expect(page.locator('#detail')).toContainText('spelling unconfirmed');
 });
+
+test('real single crop and confirmed variant on desktop and mobile',async({page})=>{
+  test.skip(!real||!process.env.REAL_CROP,'Requires a local independently labeled REAL_CROP manifest');
+  const label=JSON.parse(fs.readFileSync(process.env.REAL_CROP));
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(label.image);
+  await expect(page.locator('#single')).toBeVisible();
+  const start=Date.now();
+  const result=page.waitForResponse(r=>r.url().endsWith('/api/reading-status')&&r.status()===200,{timeout:620000});
+  await page.locator('#single').click();
+  const row=await (await result).json();
+  await expect(page.locator('#message')).toContainText('new reading');
+  const card=page.locator('.card').first();
+  await expect(card).toContainText(row.raw_text);
+  console.log('First result (ms)',Date.now()-start);
+  expect(row.versions.models.primary.sha256).toBe(label.sha256);
+  expect(row.raw_text.toLowerCase()).toBe(label.raw_text.toLowerCase());
+  expect(row).toMatchObject({candidate:label.candidate,status:label.status,fields:label.fields});
+  const id=row.options.find(o=>o.id===label.product_id);
+  expect(id).toBeDefined();
+  await card.click();
+  const product=page.waitForResponse(r=>r.url().endsWith('/api/product'));
+  await page.getByRole('button',{exact:true,name:[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(' ')}).click();
+  expect((await (await product).json()).product.identity.id).toBe(label.product_id);
+  await expect(page.locator('#facts')).toContainText(label.use_fragment);
+  await expect(page.locator('#facts')).toContainText(label.effect_fragment);
+  await page.locator('#back').click();
+  await expect(card).toBeFocused();
+  await page.setViewportSize({width:360,height:760});
+  await page.locator('#viewResults').click();
+  await card.click();
+  await expect(page.locator('#detail')).toContainText(label.effect_fragment);
+  expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+});
