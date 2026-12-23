@@ -265,3 +265,22 @@ for(const changed of [{error:"failed"},{rotation:90},{alternativesEnabled:true},
 assert.ok(!unchanged(row,{...layout,catalog:"2"},[row.box],row));
 assert.ok(!unchanged(row,{...layout,models:{primary:{sha256:"other"}}},[row.box],row));
 console.log("Repeat scan checks passed");
+
+{
+const compare=vm.runInContext("comparisonNames",ctx);
+const reading={raw_text:"Demo",versions:{models:{primary:{sha256:"same"}},catalog:"v1"}};
+const attempt={...reading,candidates:[{name:"Demos",evidence:"Demos"},{name:"Dos",evidence:"Dos"}]};
+assert.deepEqual(Array.from(compare(reading,attempt),c=>c.name),["Demos"]);
+for(const guard of [{reason:"crop disagreement"},{fields:{strength:["20 mg"]}},
+  {raw_text:"Demo 20"},{kind:"schedule"},{versions:{models:{primary:{sha256:"different"}}}}]){
+  assert.equal(compare({...reading,...guard},attempt).length,0);
+  assert.equal(compare(reading,{...attempt,...guard}).length,0);
+}
+const colors=new Uint8ClampedArray([45,45,45,255,190,190,190,255]);
+let written;
+document.createElement=()=>({getContext:()=>({fillRect(){},drawImage(){},getImageData:()=>({data:colors}),putImageData:({data})=>written=data})});
+const enhanced=vm.runInContext("contrastCrop({width:2,height:1})",ctx);
+assert.equal(enhanced.width,4);
+assert.deepEqual(Array.from(written),[0,0,0,255,255,255,255,255]);
+console.log("Second reading and conflict guards passed");
+}

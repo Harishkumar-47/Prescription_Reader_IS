@@ -88,3 +88,5 @@ Indian population coverage denominator in this workspace.
 ### Azithromycin ingredient guidance
 
 For the existing Indian Azee 500 mg tablet identity, the UK NHS [overview](https://www.nhs.uk/medicines/azithromycin/about-azithromycin/) and [side effects](https://www.nhs.uk/medicines/azithromycin/side-effects-of-azithromycin/) were reviewed by the publisher on 30 January 2026 and consulted on 23 December 2026. The local summaries apply only to the recorded single ingredient and strength. Each field retains its source. They establish neither Indian approval nor patient-specific use. The catalog contains no current verified price for this pack.
+
+The Alatrol name record links to [NHS cetirizine guidance](https://www.nhs.uk/medicines/cetirizine/), consulted on 23 December 2026. This is UK ingredient information. It cannot establish a particular strength, brand variant, price or Indian indication.

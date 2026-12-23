@@ -1,7 +1,7 @@
 medicine_name,generic_name,ingredients,uses,dosage,precautions,source,scope,common_effects,serious_effects
 Ace,Paracetamol,,Relief of pain and fever.,,,https://www.squarepharma.com.bd/product-details.php?pid=147 | https://www.nhs.uk/medicines/paracetamol-for-adults/
 Aceta,Paracetamol,,Relief of pain and fever.,,,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md | https://www.nhs.uk/medicines/paracetamol-for-adults/
-Alatrol,Cetirizine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1 | https://www.nhs.uk/medicines/cetirizine/about-cetirizine/
+Alatrol,Cetirizine Hydrochloride,,Cetirizine is used to relieve allergy symptoms.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1 | https://www.nhs.uk/medicines/cetirizine/,UK ingredient guidance for cetirizine consulted 23 December 2026.,Cetirizine can cause sleepiness or a dry mouth.,A serious allergic reaction can occur.
 Amodis,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Atrizin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Axodin,Fexofenadine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=2 | https://www.nhs.uk/medicines/fexofenadine/about-fexofenadine/
