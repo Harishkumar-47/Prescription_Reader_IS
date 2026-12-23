@@ -863,3 +863,17 @@ def test_azee_facts_follow_exact_variant_and_enabled_source(app):
     with store.connect() as db:
         db.execute("UPDATE source SET enabled=0 WHERE id=?", (product["sources"]["common_effects"]["id"],))
     assert "common_effects" not in detail()["clinical"] and "uses" in detail()["clinical"]
+
+
+def test_new_upload_can_preview_while_old_model_call_finishes(app):
+    data=dict(image=pages.encoded(example()))
+    w=app.workspace
+    with w.processing:
+        assert len(w.dispatch("/api/pages",data,"")["pages"])==1
+        with pytest.raises(RuntimeError,match="Reader busy"):
+            w.dispatch("/api/read",data,"")
+        with w.previews, pytest.raises(RuntimeError,match="another preview"):
+            w.dispatch("/api/pages",data,"")
+    with pytest.raises(ValueError):
+        w.dispatch("/api/pages",{"image":"bad"},"")
+    assert len(w.dispatch("/api/pages",data,"")["pages"])==1

@@ -12,6 +12,7 @@ class Workspace:
     def __init__(self, app):
         self.app = app
         self.processing = threading.BoundedSemaphore(1)
+        self.previews = threading.BoundedSemaphore(1)
         self.signins = threading.BoundedSemaphore(1)
         with app.store.connect() as db:
             accounts.migrate(db)
@@ -76,12 +77,19 @@ class Workspace:
                 self.signins.release()
         if path in {"/api/medicines","/api/review"}:
             raise PermissionError("Use the account or administrator tools.")
+        # A cancelled GPU/CPU call may still be finishing. Permit one bounded
+        # image/PDF preparation without starting another recognition worker.
+        if path=="/api/pages":
+            if not self.previews.acquire(False):
+                raise RuntimeError("Preparing another preview. Retry in a moment.")
+            try:
+                return {"pages": pages.pages(payload.get("image"))}
+            finally:
+                self.previews.release()
         if not self.processing.acquire(False):
             raise RuntimeError("Reader busy. Wait for the current crop and retry.")
         try:
             value = payload.get("image")
-            if path=="/api/pages":
-                return {"pages":pages.pages(value)}
             if path=="/api/locate":
                 layout = pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
                 layout.update(catalog=catalog.snapshot(self.app.store), models=self.readiness())
