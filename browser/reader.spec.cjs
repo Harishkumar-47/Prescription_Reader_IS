@@ -296,3 +296,25 @@ test('real single crop and confirmed variant on desktop and mobile',async({page}
   await expect(page.locator('#detail')).toContainText(label.effect_fragment);
   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
 });
+
+test('controlled contrast reading preserves evidence until manual review',async({page})=>{
+  test.skip(real,'Mocked OCR only');
+  await page.route('**/api/read',route=>{
+    const {alternatives}=route.request().postDataJSON();
+    const versions={catalog:'fixture',models:{primary:{folder:'fixture',sha256:'same',state:'loaded'}}};
+    return route.fulfill({json:{versions,fields:{},raw_text:'Ace',reason:'short name ambiguous',
+      status:'needs review',candidates:alternatives?[{name:'Azee',evidence:'Azee',method:'beam'}]:[]}});
+  });
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#single').click();
+  await expect(page.locator('#message')).toContainText('new reading');
+  await page.locator('.card').click();
+  await page.getByRole('button',{name:'Try a second reading'}).click();
+  await expect(page.locator('#facts')).toContainText('This may read Azee');
+  await expect(page.locator('#facts')).toContainText('Contrast copy · Ace');
+  await page.getByRole('button',{name:'Compare spelling · Azee',exact:true}).click();
+  await expect(page.locator('input[list=options]')).toHaveValue('Azee');
+  await expect(page.locator('.card')).toContainText('Original · Ace');
+  await expect(page.locator('.card')).not.toContainText('Your choice');
+});

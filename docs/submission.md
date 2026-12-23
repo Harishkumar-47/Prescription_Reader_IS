@@ -84,3 +84,40 @@ Integration application initialization took 4.03 seconds. Warm page probe on the
 Combined detection and warm read times sum to 326.04 seconds, excluding UI and load. Name/product proposals 0/3, resolved named items 0/2, distractors proposed as medicines 0/4. Unreadable identity was kept unresolved. Header, schedule and footer OCR errors can still create extra review regions. No tuned response for these images was added.
 
 284 Python tests and four subtests passed in the main run. Subsequent focused runs also passed manual multi-line rejection, partial name search, source restrictions and correction followed by variant lookup. Node smoke checks passed. Real and mocked Playwright suites remain unverified.
+
+## Live Chrome follow-up, 23 December 2026
+
+The following run supersedes the earlier browser availability limitation for these checks. Playwright connected to the user's Chrome extension with the real Python server on port 8003. The app loaded the epoch3 checkpoint with SHA-256 590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e. The test fed the eight authorized development crops through the browser file input and Read single crop. References were withheld from the app. A separate trial sent contrast-stretched copies with white padding, single-name mode and three beams through the same server. This combined trial cannot isolate the effect of preprocessing from decoding. It did not change the model.
+
+| Label | First OCR | First result seconds | Contrast OCR | Contrast seconds |
+|---|---|---:|---|---:|
+| Azee | Ace | 152.00 | Ace | 85.14 |
+| Dolo 650 | Dalo Bio | 30.48 | dolo 6so | 27.54 |
+| Pan | Pain | 17.03 | Pain | 31.77 |
+| Tusq | Tusq | 41.78 | tusq | 55.41 |
+| Paracetamol | Paracetamol | 45.59 | Paracetamol | 64.73 |
+| Napa | Napa | 20.23 | Napa | 22.19 |
+| Ace | Ace | 17.49 | Ace | 33.60 |
+| Alatrol | alatrol | 36.50 | alatrol | 66.37 |
+
+The first crop included remaining checkpoint load time. First-result times include polling. The first pass took 361.08 seconds summed across reads. The seven warm reads had median latency 30.48 seconds. The contrast trial took 386.75 seconds. Case-insensitive raw exact match stayed 5/8. Character edits decreased from 7/44 to 5/44 and word edits from 4/9 to 3/9. Primary name suggestions covered 3/8 (Tusq family, Paracetamol ingredient, Alatrol name). All three were correct at those respective levels. Azee appeared in the alternative sequence list, increasing candidate recall to 4/8. Ace and Napa remained under the short-name guard. Pan and Dolo 650 were not recovered exactly. Neither the raw results nor the candidate lists establish independent test performance. No exact formulation ground truth was available in these eight crops.
+
+The browser experiment used the live API before adding the dedicated optional comparison control. Do not interpret the experiment as a browser pass for the entire updated branch. The ordinary automated Playwright suite is separate. An added real regression test will fail on OCR mismatches and writes a local test result report. Run from the checkout with the Playwright setup above.
+
+```bash
+EXPECTED_MODEL_SHA=590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e \
+REAL_MODEL="$PWD/../models/epoch3" PRACTICE_DIR="$PWD/../test_images" \
+npx playwright test browser/practice.spec.cjs --project=chromium
+```
+
+### Follow-up on the live review controls
+
+Chrome with Playwright on port 8003, using the same checkpoint, repeated 01.png through Read single crop. Try a second reading produced Ace again with Azee as an alternate beam. Compare spelling copied Azee to the correction field. Original OCR remained Ace and the product selection stayed empty. This is a review aid. It did not correct the primary transcription.
+
+The real browser run of the generated clinic page reached the first visible result after 26.277 s and finished after 265.904 s. The first medicine line arrived at 113.133 s. The seven proposals included all three expected lines and four extra regions. The timing line now read 1-0-1 and went to schedule review in 0.819 s between observed results. Other raw strings matched the earlier warm table. Automatic named products remained 0/2. No distractor received a confirmed product. This run predates the final change to shadow splitting.
+
+A reviewer entered the printed fixture text Tab. Crocin 650 mg. The drawer withheld uses until explicit selection of Crocin 650 mg tablet. After selection it displayed the use, a reaction warning, NPPA and manufacturer links, and Current price unavailable. The card retained the original contradictory OCR. The chosen record persisted on reopening at 360, 768, 1440 and 1280 CSS pixels with no horizontal overflow in the body or drawer. These were Chrome viewport checks on desktop. The change was human-assisted. The handwritten exact formulation pass condition is still unmet.
+
+On the separate local synthetic layout 09_synthetic_multi.png, the fallback split the top of the F in Fexo into another region. Restricting the local shadow mask to tall bands with evidence of multiple rows changed intact single-box words from 5/6 to 6/6 and total proposals from eight to seven. The heading remains an extra proposal. This was a detector-only check, with no OCR accuracy inferred. A generated thin-stroke regression reproduced the failure before the fix.
+
+Final local checks passed with 291 Python tests, four subtests and two deprecation warnings. Node smoke tests passed. The Playwright extension checks above used the running application. The standalone Playwright runner was unavailable in this checkout.

@@ -357,3 +357,7 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python app.py --model-dir models/e
 Use the same command and a previous verified model directory to roll back
 the model. See [study instructions](docs/study.md) for training,
 resume, artifact checks, and seeded page sampling.
+
+### Review rehearsal
+
+See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. For a difficult unmatched crop, open the card and choose **Try a second reading**. The reader compares a padded contrast copy using the same local checkpoint. This costs another inference. It does not fill in strengths, change the original OCR or select a product. Copy a spelling into the correction field only after checking the handwriting. Confirming a correction and choosing an exact product remain separate actions.
