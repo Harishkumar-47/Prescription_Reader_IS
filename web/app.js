@@ -693,15 +693,14 @@ function details(row,n,view=null){
         search.onclick();
       });
     }
-    const forms=observedForms(row);
-    const useForm=forms.length===1?field(f,"Filter by written form · "+forms[0],"checkbox"):null;
-    if(useForm)useForm.checked=true;
+    const forms=row.correction?[]:observedForms(row);
+    el(f,"p","Search respects the written strength and form. Correct any reading errors first.");
     const matches=el(f,"div");
     const search=button(f,"Search catalog",async()=>{
       matches.replaceChildren();
-      const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:useForm?.checked?forms[0]:""});
+      const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:forms.length===1?forms[0]:"",evidence:row.correction||row.raw_text||""});
       if(!result)return;
-      if(!result.matches.length){el(matches,"p","No catalog names start with those letters. Try a shorter prefix or check the crop.");return}
+      if(!result.matches.length){el(matches,"p","No compatible catalog entry for those letters. Check the spelling, strength and form.");return}
       el(matches,"p",result.total>result.matches.length?
         "Showing "+result.matches.length+" of "+result.total+" catalog entries. Enter more letters to narrow the list.":
         "Catalog entries to compare with the original.");

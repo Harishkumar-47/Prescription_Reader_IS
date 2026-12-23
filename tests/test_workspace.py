@@ -840,3 +840,13 @@ def test_footed_schedule_in_a_tight_crop():
         assert pages.schedule_marks(crop(text))==text
     for text in ("2-0-1","1-0-7","A-B-C","1+0+1","ABC","10 mg","650","1-0","1-0-1-0"):
         assert pages.schedule_marks(crop(text)) is None, text
+
+
+def test_prefix_search_preserves_variant_constraints(app):
+    def ids(text):
+        found=app.workspace.dispatch("/api/catalog-prefix",{"prefix":"cro","evidence":text},"")
+        return [x["example"]["identity"]["id"] for x in found["matches"]]
+    assert ids("T. Cro… 650 mg")==["in-crocin-650"]
+    assert ids("Cro… 500")==["in-crocin-500"]
+    for conflicting in ["Cro… 50 mcg","Cap. Cro… 650 mg","Cro… 650 mg SR","Cro… + Other","Cro… 6.5"]:
+        assert ids(conflicting)==[]

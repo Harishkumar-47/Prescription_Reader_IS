@@ -216,7 +216,7 @@ test('mock OCR, real local correction and explicit product choice',async({page})
     await page.getByRole('button',{name:'Confirm my correction'}).click();
   };
   await correct('Dolo 650 tablet');
-  const option=page.getByRole('button',{name:/Dolo 650 mg tablet/});
+  const option=page.locator('#facts').getByRole('button',{name:/Dolo 650 mg tablet/});
   await expect(option).toBeVisible();
   await expect(card).not.toContainText('manufacturer lists');
   await option.click();

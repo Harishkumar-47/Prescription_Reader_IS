@@ -312,23 +312,33 @@ def compatible_products(rows, fields):
     return [row for row in rows if compatible(row["identity"], fields)]
 
 
-def browse_prefix(store, prefix, form=""):
+def browse_prefix(store, prefix, form="", evidence=""):
     """Browse local references using letters entered by the reviewer."""
     if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z][A-Za-z -]{0,29}", prefix.strip()):
         raise ValueError("Enter the first letters you can read.")
     if not isinstance(form, str) or len(form) > 40:
         raise ValueError("Invalid written form.")
+    if not isinstance(evidence, str) or len(evidence)>512:
+        raise ValueError("Invalid transcription.")
+    name, fields = parse(evidence)
+    # A number without a unit constrains variants but does not establish a dose.
+    number = re.fullmatch(r"([a-zA-Z?… .-]+?) +([0-9]{2,})",name)
+    if number and "strength" not in fields:
+        fields["unconfirmed_number"]=[number[2]]
+        name=number[1]
+    if re.search(r"[0-9+/]|\bor\b",name,re.I):
+        return {"matches": [], "total": 0}
     prefix = normalize_name(prefix)
     active = products(store)
     names = {normalize_name(row["identity"]["brand"]) for row in active.values()}
     matches = []
     for row in active.values():
         identity = row["identity"]
-        if form and canonical(identity["form"]) != canonical(form):
+        if not compatible(identity, fields) or (form and canonical(identity["form"]) != canonical(form)):
             continue
         if any(normalize_name(name).startswith(prefix) for name in product_names(identity)):
             matches.append(dict(name=identity["brand"], example=row))
-    if not form:
+    if not form and not fields:
         for reference in store.reference_entries():
             name = reference["name"]
             key = normalize_name(name)

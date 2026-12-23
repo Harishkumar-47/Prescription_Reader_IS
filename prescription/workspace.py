@@ -41,7 +41,7 @@ class Workspace:
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
         if path=="/api/catalog-prefix":
-            return catalog.browse_prefix(self.app.store,payload.get("prefix"),payload.get("form",""))
+            return catalog.browse_prefix(self.app.store,payload.get("prefix"),payload.get("form",""),payload.get("evidence",""))
         if path=="/api/instruction":
             raw=payload.get("text")
             if not isinstance(raw,str) or not raw.strip() or len(raw)>256:

@@ -218,7 +218,7 @@ vm.runInContext(`items=[{page:1,fields:{form:["Cap"]},raw_text:"K",status:"catal
 nodes.facts.children.find(child=>child.textContent==="First letters").children[0].value="K";
 ctx.fetch=async(url,options)=>{
   assert.equal(url,"/api/catalog-prefix");
-  assert.deepEqual(JSON.parse(options.body),{prefix:"K",form:"Cap"});
+  assert.deepEqual(JSON.parse(options.body),{prefix:"K",form:"Cap",evidence:"K"});
   return {ok:true,json:async()=>({matches:[{name:"Example catalog result",info:{uses:"Sourced example"}}],total:1})};
 };
 await nodes.facts.children.find(child=>child.textContent==="Search catalog").onclick();
