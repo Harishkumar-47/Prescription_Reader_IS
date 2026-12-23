@@ -71,6 +71,18 @@ assert.match(nodes.catalogNotice.textContent,/Restart/);
 ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[],catalog_lookup_version:1})});
 await vm.runInContext("init()",ctx);
 assert.equal(nodes.catalogNotice.hidden,true);
+const savedFetch=ctx.fetch;
+ctx.fetch=async(path,options)=>{
+  assert.equal(path,"/api/catalog-prefix");
+  assert.equal(JSON.parse(options.body).prefix,"Ace");
+  return {ok:true,json:async()=>({matches:[{name:"Aceta",info:{uses:"Wrong spelling"}},{name:"Ace",info:{uses:"Reference only"}}]})};
+};
+vm.runInContext('items=[{page:1,status:"needs review",raw_text:"Ace",fields:{},reason:"short name ambiguous"}];cards();details(items[0],0)',ctx);
+await nodes.facts.children[0].children.find(c=>c.textContent==="Look up exact spelling · Ace").onclick();
+assert.ok(nodes.facts.children.some(c=>c.textContent==="Reference only"));
+assert.ok(!nodes.facts.children.some(c=>c.textContent==="Wrong spelling"));
+assert.equal(vm.runInContext("items[0].selection",ctx),undefined);
+ctx.fetch=savedFetch;
 const marks={...rows[3],kind:"schedule",raw_text:"1-0-0",fields:{frequency:["1-0-0"]}};
 ctx.marks=marks;
 vm.runInContext("items=[rows[2],marks];cards()",ctx);
@@ -283,4 +295,20 @@ const enhanced=vm.runInContext("contrastCrop({width:2,height:1})",ctx);
 assert.equal(enhanced.width,4);
 assert.deepEqual(Array.from(written),[0,0,0,255,255,255,255,255]);
 console.log("Second reading and conflict guards passed");
+}
+
+{
+const hint=vm.runInContext("uncertainWord",ctx);
+const compare=vm.runInContext("comparableReadings",ctx);
+const first={raw_text:"Dalo Bio",versions:{catalog:"a",models:{primary:{sha256:"saved"}}}};
+const second={...first,raw_text:"dolo 6so"};
+const result={...first,comparison:{raw:second.raw_text,comparable:compare(first,second)}};
+assert.equal(hint(result,["Dolo"]).name,"Dolo");
+assert.equal(hint(result,["Dolo"]).suffix,"6so");
+assert.equal(hint(result,["Different"]),undefined);
+assert.equal(hint({...result,comparison:{raw:second.raw_text}},["Dolo"]),undefined);
+assert.equal(compare(first,{...second,reason:"crop disagreement"}),false);
+for(const raw_text of ["Dolo 6mg","Dolo 500","Dolo 5XR","Dolo 5.0","Dolo 650+2","Dolo 6ml"])
+  assert.equal(hint({raw_text},["Dolo"]),undefined);
+console.log("Unclear suffix stays unresolved");
 }

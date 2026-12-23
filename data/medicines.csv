@@ -1,16 +1,16 @@
 medicine_name,generic_name,ingredients,uses,dosage,precautions,source,scope,common_effects,serious_effects
-Ace,Paracetamol,,Relief of pain and fever.,,,https://www.squarepharma.com.bd/product-details.php?pid=147 | https://www.nhs.uk/medicines/paracetamol-for-adults/
-Aceta,Paracetamol,,Relief of pain and fever.,,,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Ace,Paracetamol,,Paracetamol relieves pain and reduces fever.,,Taking more than one medicine containing paracetamol can cause an overdose. Seek urgent medical advice if too much has been taken.,https://www.squarepharma.com.bd/product-details.php?pid=147 | https://www.nhs.uk/medicines/paracetamol-for-adults/,UK adult ingredient guidance. Check the actual product and its strength separately.,,Serious reactions can include liver problems or a severe allergic reaction.
+Aceta,Paracetamol,,Paracetamol relieves pain and reduces fever.,,Taking more than one medicine containing paracetamol can cause an overdose. Seek urgent medical advice if too much has been taken.,https://github.com/lancedb/ocr-handwriting-retrieval/blob/main/data/README.md | https://www.nhs.uk/medicines/paracetamol-for-adults/,UK adult ingredient guidance. Check the actual product and its strength separately.,,Serious reactions can include liver problems or a severe allergic reaction.
 Alatrol,Cetirizine Hydrochloride,,Cetirizine is used to relieve allergy symptoms.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=1 | https://www.nhs.uk/medicines/cetirizine/,UK ingredient guidance for cetirizine consulted 23 December 2026.,Cetirizine can cause sleepiness or a dry mouth.,A serious allergic reaction can occur.
 Amodis,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Atrizin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Axodin,Fexofenadine Hydrochloride,,Relief of allergy symptoms including hay fever and hives.,,,https://huggingface.co/datasets/lance-format/handwriting-ocr/viewer/default/train?p=2 | https://www.nhs.uk/medicines/fexofenadine/about-fexofenadine/
 Az,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Azithrocin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Azithrocin,Azithromycin,,"This antibiotic is used for certain bacterial infections, including some respiratory and skin infections.",,,https://beximco-pharma.com/cdn/bpl/publications/pdf/bexinfo_Therapeutic_Index.pdf#page=63,Bangladesh brand reference. Verify the manufacturer and formulation before applying ingredient information.,"Possible effects include nausea, abdominal discomfort and diarrhoea.",
 Azyth,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Bacaid,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Backtone,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Baclofen,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Baclofen,Baclofen,,Baclofen relaxes muscles and can relieve spasms caused by nervous system conditions.,,Stopping suddenly can cause withdrawal symptoms. Discuss stopping with a clinician.,https://www.nhs.uk/medicines/baclofen/,UK ingredient guidance. The product and strength are unconfirmed.,"Possible effects include weakness, dizziness and nausea.",
 Baclon,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Bacmax,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Beklo,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
@@ -25,11 +25,11 @@ Diflu,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Dinafex,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Disopan,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Esonix,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Esoral,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Esoral,Esomeprazole,,Esomeprazole reduces stomach acid and can relieve heartburn.,,,https://skfbd.com/product/esoral-1 | https://www.nhs.uk/medicines/esomeprazole/ | https://www.nhs.uk/medicines/esomeprazole/side-effects-of-esomeprazole/,Bangladesh brand reference. Verify the manufacturer and formulation before applying ingredient information.,Possible effects include headache and diarrhoea.,
 Etizin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Exium,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Fenadin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Fexo,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
+Fexo,Fexofenadine hydrochloride,,Fexofenadine can relieve seasonal nasal allergies and hives.,,,https://www.squarepharma.com.bd/product-details.php?pid=33 | https://www.nhs.uk/medicines/fexofenadine/,Bangladesh brand reference. Verify the manufacturer and formulation before applying ingredient information.,"Possible effects include headache, nausea and dizziness.",
 Fexofast,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Filmet,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Fixal,Fexofenadine Hydrochloride,,Relief of allergic rhinitis symptoms and hives.,,,https://www.opsonin-pharma.com/uploads/pdf/pdf_1759821013.pdf
@@ -53,7 +53,7 @@ Monas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montair,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montene,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Montex,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Napa,Paracetamol,,Relief of pain and fever.,,,https://medex.com.bd/brands/10452/napa-500-mg-tablet/en | https://www.nhs.uk/medicines/paracetamol-for-adults/
+Napa,Paracetamol,,Paracetamol relieves pain and reduces fever.,,Taking more than one medicine containing paracetamol can cause an overdose. Seek urgent medical advice if too much has been taken.,https://medex.com.bd/brands/10452/napa-500-mg-tablet/en | https://www.nhs.uk/medicines/paracetamol-for-adults/,UK adult ingredient guidance. Check the actual product and its strength separately.,,Serious reactions can include liver problems or a severe allergic reaction.
 Napa Extend,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Nexcap,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Nexum,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
@@ -77,7 +77,7 @@ Tridosil,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Trilock,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Vifas,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
 Zithrin,,,,,,Kaggle MEDICINE_NAME labels retained in prescription_ai_model.zip
-Paracetamol,Paracetamol,,Relief of pain and fever.,,,https://www.nhs.uk/medicines/paracetamol-for-adults/
+Paracetamol,Paracetamol,,Paracetamol relieves pain and reduces fever.,,Taking more than one medicine containing paracetamol can cause an overdose. Seek urgent medical advice if too much has been taken.,https://www.nhs.uk/medicines/paracetamol-for-adults/,UK adult ingredient guidance. Check the actual product and its strength separately.,,Serious reactions can include liver problems or a severe allergic reaction.
 Dolo 650,Paracetamol,,Relief of pain and fever.,,,https://rb.indianrailways.gov.in/public/ourOrganization/public/pdf/Micro%20Labs%20Ltd_f6c76dd6_1761620046441.pdf#page=5 | https://www.nhs.uk/medicines/paracetamol-for-adults/ | https://www.nhs.uk/medicines/paracetamol-for-adults/side-effects-of-paracetamol-for-adults/,"The side-effect information refers to paracetamol, the active ingredient.",,Severe allergic reactions are rare. Swelling or difficulty breathing needs urgent medical attention.
 Crocin,Paracetamol,,Relief of pain and fever.,,,https://www.crocin.com/content/dam/cf-consumer-healthcare/panadol/en_in/adult/productshots/pdfs/Crocin-650-mg-Product-Info.pdf
 Calpol,Paracetamol,,Relief of pain and fever.,,,https://india-pharma.gsk.com/media/3g4mchgd/calpol-tablets-oral-suspension-and-paediatric-drops.pdf

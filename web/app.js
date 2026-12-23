@@ -514,6 +514,8 @@ function cards(){
     for(const c of row.candidates||[])if(c.explanation)el(b,"span",c.explanation);
     if(row.comparison)el(b,"span","Contrast copy · "+(row.comparison.raw||"Unclear"));
     for(const c of row.comparison?.names||[])el(b,"span","Compare spelling · "+c.name);
+    const fragment=uncertainWord(row,session?.names||[]);
+    if(fragment&&!secondaryRole(row))el(b,"span","Check spelling · "+fragment.name+" · unclear ending “"+fragment.suffix+"”");
     const form=observedForms(row);
     if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
@@ -615,19 +617,36 @@ function contrastCrop(source){
   return out;
 }
 
-function comparisonNames(original,retry){
+function comparableReadings(original,retry){
   // New evidence may offer a name for comparison, never an exact formulation.
   if(original.versions?.models?.secondary||retry.versions?.models?.secondary||
      !original.versions?.models?.primary?.sha256||
      original.versions.models.primary.sha256!==retry.versions?.models?.primary?.sha256||
-     original.versions.catalog!==retry.versions.catalog)return [];
+     original.versions.catalog!==retry.versions.catalog)return false;
   for(const row of [original,retry]){
     if(Object.keys(row.fields||{}).length||row.kind||row.error||
-       /disagreement|token limit|incompatible|no compatible/.test(row.reason||"")||
-       !/^[A-Za-z .-]+$/.test(row.raw_text))return [];
+       /disagreement|token limit|incompatible|no compatible/.test(row.reason||""))return false;
   }
+  return /^[A-Za-z .-]+$/.test(original.raw_text);
+}
+
+function comparisonNames(original,retry){
+  if(!comparableReadings(original,retry)||!/^[A-Za-z .-]+$/.test(retry.raw_text))return [];
   return (retry.candidates||[]).filter(c=>/^[a-z]{4,}$/i.test(c.name)&&
     c.evidence?.trim().toLowerCase()===c.name.toLowerCase()).slice(0,3);
+}
+
+// A mixed digit/letter suffix is evidence of an unresolved reading. Never
+// translate it into a number, retrieve a variant or count it as an identity.
+function uncertainWord(row,names){
+  if(row.correction||row.selection||row.kind||row.error||row.versions?.models?.secondary||
+     Object.keys(row.fields||{}).length||/disagreement|token limit|compatible/.test(row.reason||""))return;
+  const reading=row.comparison?.raw||row.raw_text||"";
+  if(row.comparison&&!row.comparison.comparable)return;
+  const parts=/^([a-z]{4,}) +(\d[a-z]{1,3})$/i.exec(reading.trim());
+  if(!parts||/^(mg|ml|mcg|iu|sr|er|xr|cr|g|l)$/i.test(parts[2].slice(1)))return;
+  const name=names.find(value=>value.toLowerCase()===parts[1].toLowerCase());
+  if(name)return {name,suffix:parts[2]};
 }
 
 function compareCrop(row,n){
@@ -639,7 +658,7 @@ function compareCrop(row,n){
       name_only:true,alternatives:true},signal);
     signal.throwIfAborted();
     if(!items.includes(row))return;
-    row.comparison={raw:second.raw_text,names:comparisonNames(row,second)};
+    row.comparison={raw:second.raw_text,comparable:comparableReadings(row,second),names:comparisonNames(row,second)};
     msg("Compare both readings with the original. No product selected.");
     details(row,n);
   });
@@ -657,6 +676,10 @@ function details(row,n,view=null){
   }else if(!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!medicineEvidence(row)&&
             !secondaryRole(row)&&!row.versions?.models?.secondary&&row.status!=="unsupported"){
     button(evidence,"Try a second reading",()=>compareCrop(row,n));
+  }
+  const fragment=uncertainWord(row,session?.names||[]);
+  if(fragment&&!secondaryRole(row)){
+    el(evidence,"p","The letters match the catalog spelling "+fragment.name+". The ending “"+fragment.suffix+"” is unclear. Check the complete name, strength and unit before correcting.");
   }
   if(row.box?.word){
     el(evidence,"strong","Word sent to the reader");
@@ -746,6 +769,19 @@ function details(row,n,view=null){
       }
     }catch(error){
       if(row.lookup===request)feedback.textContent=error.message;
+    }
+  }
+  if(!view&&!secondaryRole(row)&&!row.selection&&row.reason==="short name ambiguous"){
+    const spelling=(row.correction||row.raw_text||"").trim();
+    if(/^[a-z]{3,4}$/i.test(spelling)){
+      el(evidence,"p","A short word can match a different medicine. Check the full spelling before using the reference.");
+      button(evidence,"Look up exact spelling · "+spelling,async()=>{
+        const result=await lookup("/api/catalog-prefix",{prefix:spelling,evidence:spelling});
+        if(!result)return;
+        const match=result.matches.find(m=>m.info&&m.name.toLowerCase()===spelling.toLowerCase());
+        if(match)details(row,n,{...match,catalogSearch:true});
+        else feedback.textContent="No verified catalog record for this reading.";
+      });
     }
   }
   if(view)button(f,"Back to this reading",()=>details(row,n));

@@ -889,3 +889,22 @@ def test_tall_line_elsewhere_does_not_split_thin_connected_letter():
     boxes=pages.lines(im,prefer_list=False)
     assert len(boxes)==2
     assert boxes[1]["y"]<=500 and boxes[1]["y"]+boxes[1]["h"]>600
+
+
+@pytest.mark.parametrize("name",["Napa","Ace","Fexo"])
+def test_short_word_requires_deliberate_catalog_browse(app,name):
+    result=catalog.resolve(app.store,app.matcher,name)
+    assert not result["candidate"] and not result["information"] and not result["options"]
+    lookup=app.workspace.dispatch("/api/catalog-prefix",{"prefix":name,"evidence":name},"")
+    info=next(r["info"] for r in lookup["matches"] if r["name"]==name)
+    assert info["uses"] and info["information_source"].startswith("https://")
+    assert info.get("common_effects") or info.get("serious_effects")
+
+
+@pytest.mark.parametrize("name",["Aceta","Azithrocin","Esoral","Baclofen","Paracetamol"])
+def test_practice_reference_uses_sourced_ingredient_guidance(app,name):
+    result=catalog.resolve(app.store,app.matcher,name)
+    info=result["information"]
+    assert info["uses"] and info["scope"] and info["information_source"].startswith("https://")
+    assert info.get("common_effects") or info.get("serious_effects")
+    assert not result["product"]

@@ -90,3 +90,14 @@ Indian population coverage denominator in this workspace.
 For the existing Indian Azee 500 mg tablet identity, the UK NHS [overview](https://www.nhs.uk/medicines/azithromycin/about-azithromycin/) and [side effects](https://www.nhs.uk/medicines/azithromycin/side-effects-of-azithromycin/) were reviewed by the publisher on 30 January 2026 and consulted on 23 December 2026. The local summaries apply only to the recorded single ingredient and strength. Each field retains its source. They establish neither Indian approval nor patient-specific use. The catalog contains no current verified price for this pack.
 
 The Alatrol name record links to [NHS cetirizine guidance](https://www.nhs.uk/medicines/cetirizine/), consulted on 23 December 2026. This is UK ingredient information. It cannot establish a particular strength, brand variant, price or Indian indication.
+
+### Practice sheet references reviewed 23 December 2026
+
+The local CSV stores factual summaries and original links. No upload goes to the reference sites. These references describe ingredients or named products from the stated market. They cannot identify an Indian pack or supply a price.
+
+* [Beximco therapeutic index](https://beximco-pharma.com/cdn/bpl/publications/pdf/bexinfo_Therapeutic_Index.pdf#page=63) for Azithrocin, including gastrointestinal effects.
+* [Eskayef](https://skfbd.com/product/esoral-1) for the Esoral ingredient, with [NHS esomeprazole](https://www.nhs.uk/medicines/esomeprazole/) for general guidance and adverse effects.
+* [Square](https://www.squarepharma.com.bd/product-details.php?pid=33) for Fexo and its indications, with [NHS fexofenadine](https://www.nhs.uk/medicines/fexofenadine/) for side effects.
+* [NHS baclofen](https://www.nhs.uk/medicines/baclofen/) and [NHS adult paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) for ingredient-level information. The existing Ace, Aceta and Napa mappings do not establish a particular variant.
+
+Short names remain blocked from automatic identification. The reviewer may explicitly browse the exact spelling. A brand spelling beside a malformed number cannot establish the missing strength.
