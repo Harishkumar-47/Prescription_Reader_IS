@@ -121,3 +121,9 @@ A reviewer entered the printed fixture text Tab. Crocin 650 mg. The drawer withh
 On the separate local synthetic layout 09_synthetic_multi.png, the fallback split the top of the F in Fexo into another region. Restricting the local shadow mask to tall bands with evidence of multiple rows changed intact single-box words from 5/6 to 6/6 and total proposals from eight to seven. The heading remains an extra proposal. This was a detector-only check, with no OCR accuracy inferred. A generated thin-stroke regression reproduced the failure before the fix.
 
 Final local checks passed with 291 Python tests, four subtests and two deprecation warnings. Node smoke tests passed. The Playwright extension checks above used the running application. The standalone Playwright runner was unavailable in this checkout.
+
+### Synthetic six-line sheet, 23 December 2026
+
+Offline application dispatch used the original 09_synthetic_multi.png with the local epoch3 SHA above, two CPU threads, an isolated database and default decoding. The browser session ended before the initial scan could be collected. This rerun evaluated the application directly. Seven regions covered six medicine lines and a heading. The heading produced no candidate. Name-only raw OCR matched Aceta, Alatrol, Baclofen, Fexo, Azithrocin and Esoral (6/6, zero character and word errors). Five of six received a name suggestion. Fexo required review under the short-name guard. There were no variant labels or confirmed products. These synthetic examples cannot establish handwriting accuracy or a gain over an earlier model.
+
+The heading took 459.90 seconds including first load. The six regions took 38.15, 38.82, 46.72, 18.98, 51.56 and 37.48 seconds, respectively. Stop the offline run before preloading the browser server on a low-memory machine.
