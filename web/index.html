@@ -3,7 +3,7 @@
 <title>Rx Reader · Prescription workspace</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><nav><a class="logo" href="/"><b>Rx</b> Reader</a><a href="/">Reader</a><a href="/history">History</a><a href="/doctors">Doctors</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Account</a></nav></header>
+<header><nav><a class="logo" href="/">Prescription Reader</a><a href="/history">History</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Account</a></nav></header>
 <main>
 <div role="status" id="message" aria-live="polite"></div>
 <section id="home">
@@ -21,12 +21,12 @@
 <button class="link" id="sample">Try real handwriting</button>
 <div id="workspace" hidden>
 <div class="viewer-toolbar">
-  <div class="row actions"><button class="primary" id="analyze">Analyze Prescription</button><button id="manual">Select region</button><button id="cancel" hidden>Cancel</button><label><input type="checkbox" id="allLines"> Include unmarked lines</label></div>
+  <div class="row actions"><button class="primary" id="analyze">Analyze Prescription</button><button id="manual">Select region</button><button id="single">Read single crop</button><button id="cancel" hidden>Cancel</button><label><input type="checkbox" id="allLines"> Include unmarked lines</label></div>
   <div class="row page-controls"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomReset">Fit</button></div>
 </div>
 <div id="viewport" tabindex="0" aria-label="Scrollable prescription viewer"><canvas tabindex="0" id="paper" aria-label="Prescription page. Select region or enter crop coordinates."></canvas></div>
 <p id="catalogNotice" role="alert" hidden></p>
-<details class="advanced"><summary>Reader settings</summary><p id="readiness" role="status">Checking local model…</p>
+<p id="readiness" role="status">Checking local model…</p><details class="advanced"><summary>Reader settings</summary>
 <label><input type="checkbox" id="readAlternatives"> Try alternative readings on single-name crops</label>
 <p>Handwriting support is limited to Latin script.</p></details>
 <div id="crop" hidden><p>Drag around one medicine or the whole medicine list. Leave headings and footers outside the crop.</p><label><input type="checkbox" id="nameOnly"> Read one name as a single word</label><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="scanSelection">Analyze selected list</button><button id="clear">Clear selection</button></div></div>
@@ -36,10 +36,12 @@
 <p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
 <div id="cards"></div>
 <section id="unmatchedArea" hidden>
-<button id="toggleRegions" aria-controls="unmatched" aria-expanded="false">Items needing review</button>
+<button id="toggleRegions" aria-controls="unmatched" aria-expanded="false">Medicine Lines to Review</button>
 
 <div id="unmatched" hidden></div>
-</section><button id="undo" hidden>Undo last exclusion</button>
+</section>
+<details id="secondaryArea" hidden><summary>Other text and instructions</summary>
+<div id="secondaryRows"></div></details><button id="undo" hidden>Undo last exclusion</button>
 <div id="saveArea" hidden><label>Doctor (optional)<select id="doctor"><option value="">No doctor selected</option></select></label>
 <label>Written issue date (optional)<input type="date" id="issuedOn"></label>
 <p>Saving includes candidates, corrections and associated notes. Unmatched crops without corrections and page images are omitted. Corrections are not training consent.</p><button id="save">Save to my history</button></div>

@@ -83,11 +83,20 @@ class Workspace:
             if path=="/api/pages":
                 return {"pages":pages.pages(value)}
             if path=="/api/locate":
-                return pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
+                layout = pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
+                layout.update(catalog=catalog.snapshot(self.app.store), models=self.readiness())
+                return layout
             if path=="/api/context":
                 return {"lines":self.instructions(payload.get("context"))}
             if path=="/api/read":
                 im=pages.image(pages.decode(value))
+                if payload.get("single_entry") is True and im.height > 80:
+                    # Count strong, vertically separated bands even on tall pages
+                    # where the word splitter ignores lines below h/9.
+                    ink = pages.ink_mask(im)
+                    lines = pages.bands(ink.sum(1), max(3, im.width//150), max(3, im.height//35))
+                    if sum(b-a >= max(8, im.height//25) for a,b in lines)>1:
+                        raise ValueError("Multiple lines detected. Select one medicine line.")
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
                 row=self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True,

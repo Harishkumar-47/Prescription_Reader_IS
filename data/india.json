@@ -98,6 +98,17 @@
       "country": "IN",
       "type": "product leaflet",
       "review": "reviewed extract"
+    },
+    {
+      "id": "nhs-para-adult-20260324",
+      "publisher": "NHS",
+      "country": "GB",
+      "type": "ingredient guidance",
+      "revision": "Adult paracetamol, reviewed 24 March 2026",
+      "retrieved": "2026-12-23",
+      "rights": "Public ingredient guidance, factual summary only.",
+      "review": "reviewed extract",
+      "url": "https://www.nhs.uk/medicines/paracetamol-for-adults/"
     }
   ],
   "products": [
@@ -305,6 +316,13 @@
         "uses": "The PAN leaflet lists acid reflux disease and gastric or duodenal ulcers among its uses.",
         "common_effects": "Reported effects include headache and diarrhoea.",
         "precautions": "The leaflet warns about persistent diarrhoea. Seek medical advice if it does not improve."
+      }
+    },
+    {
+      "product": "in-dolo-650",
+      "source": "nhs-para-adult-20260324",
+      "fields": {
+        "serious_effects": "UK adult ingredient guidance for paracetamol describes rare severe allergic reactions that can cause throat swelling or breathing difficulty."
       }
     }
   ],

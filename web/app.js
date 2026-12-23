@@ -84,8 +84,8 @@ let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,edit
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
-  for(const id of ["analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines"]) $(id).disabled=flag;
-  $("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
+  for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines"]) $(id).disabled=flag;
+  $("single").disabled=$("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
 }
@@ -127,7 +127,7 @@ function pagePreview(source){
 async function load(files){
   return work(async signal=>{
     showMobileView("preview");reviewToggled=false;
-    revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
     $("files").value=$("camera").value="";
@@ -297,6 +297,18 @@ function point(e){
   const r=canvas.getBoundingClientRect();
   return [Math.round((e.clientX-r.left)*canvas.width/r.width),Math.round((e.clientY-r.top)*canvas.height/r.height)];
 }
+canvas.onclick=e=>{
+  if(job||selection)return;
+  const [x,y]=point(e);
+  const groups=reviewGroups(items);
+  const n=groups.findIndex(({item:r})=>r.page===index+1&&x>=r.box.x&&x<=r.box.x+r.box.w&&y>=r.box.y&&y<=r.box.y+r.box.h);
+  if(n>=0){
+    const row=groups[n].item;
+    if(secondaryRole(row))$("secondaryArea").open=true;
+    else if(!medicineEvidence(row))$("unmatched").hidden=false;
+    details(row,n);
+  }
+};
 canvas.onpointerdown=e=>{
   if(job||(!selection&&e.pointerType==="touch"))return;
   canvas.setPointerCapture(e.pointerId);anchor=point(e);
@@ -304,6 +316,7 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   if(!anchor||job)return;
   const [x,y]=point(e),[a,b]=anchor;
+  if(Math.abs(x-a)<4||Math.abs(y-b)<4)return;
   select({x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(a-x),h:Math.abs(b-y)});
 };
 canvas.onpointercancel=canvas.onpointerup=()=>anchor=null;
@@ -326,12 +339,18 @@ async function read(i,box,source,signal){
   const {c,words,rotation}=pages[i],{x,y,w,h}=box.word||box;
   const cut=cropCanvas(c,box.word||box);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:cropPayload(cut),pdf,alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
+  const result=await api("/api/read",{image:cropPayload(cut),pdf,single_entry:source==="manual",alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
-  return {...result,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
+  // OCR can propose an exact variant. Only a reviewer can select it.
+  if(result.product)result.product=null;
+  return {...result,alternativesEnabled:$("readAlternatives").checked===true,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
     page_id:"page-"+(i+1),page:i+1,dimensions:[c.width,c.height],rotation,box,source};
 }
+$("single").onclick=()=>{
+  $("manual").onclick();
+  return $("read").onclick();
+};
 $("read").onclick=()=>work(async signal=>{
   msg("Reading selection…");const item=await read(index,selection,"manual",signal);
   item.item_id=editing?.item_id||item.item_id;
@@ -352,6 +371,14 @@ $("read").onclick=()=>work(async signal=>{
 });
 $("analyze").onclick=()=>analyze();
 $("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
+function unchanged(row,layout,regions,page){
+  if(row.error||!layout.catalog||row.versions?.catalog!==layout.catalog||
+     row.rotation!==page.rotation||row.source!==layout.mode||
+     row.alternativesEnabled!==($("readAlternatives").checked===true))return false;
+  const models=Object.entries(layout.models||{});
+  return models.length>0&&models.every(([k,m])=>m.sha256&&m.sha256===row.versions.models?.[k]?.sha256)&&
+    regions.some(box=>JSON.stringify(box)===JSON.stringify(row.box));
+}
 function analyze(scope=null){return work(async signal=>{
   let errors=0,last="",count=0;const warnings=new Set(scope?["Reviewed the selected area only."]:[]);
   active=null;cards();
@@ -368,7 +395,7 @@ function analyze(scope=null){return work(async signal=>{
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
       if(regions.length)items=items.filter(a=>a.page!==i+1||(scope&&!overlaps(a.box,scope.box))||
-        a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
+        unchanged(a,layout,regions,pages[i])||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
       for(const [n,box] of regions.entries()){
         if([...items,...excluded].some(r=>r.page===i+1&&(sameEntry(r.box,box)||sameEntry(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
@@ -385,7 +412,7 @@ function analyze(scope=null){return work(async signal=>{
     try{await readContext(row,signal);cards()}
     catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":
+  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":(count||items.length)?"Review each line. Add missed regions manually.":
     "Select a tighter area around the medicine list, or read one name."].join(" "));
 })}
 function composition(row){
@@ -423,7 +450,18 @@ function relatedLabel(row){
   const example=related?.example?.identity;
   return related?"Possible catalog match · "+[related.name,example?.strength].filter(Boolean).join(" "):"";
 }
+function secondaryRole(row){
+  if(row.kind==="schedule")return "Timing";
+  if(row.selection||row.correction||row.separate||row.source==="manual")return "";
+  if(row.source!=="line proposals")return "";
+  const text=(row.raw_text||"").trim();
+  if(/^(?:clinic|hospital|health centre|medical centre|dr[.]|doctor|patient|age|address|date|signature|phone|tel|fax|email|www[.])(?:[ :]|$)/i.test(text)||
+     /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text))return "Possible page information";
+  if(/^(?:after food|before food|empty stomach|twice weekly|daily|for \d+ (?:days?|weeks?|months?))$/i.test(text))return "Possible instructions";
+  return "";
+}
 function medicineEvidence(row){
+  if(secondaryRole(row))return false;
   return row.kind!=="schedule" && !!(row.related_reference || spellingPreview(row) || row.selection || row.product || row.information ||
     row.options?.length || row.candidates?.length || (!row.correction && row.candidate));
 }
@@ -433,19 +471,23 @@ $("toggleRegions").onclick=()=>{
   $("unmatched").hidden=!$("unmatched").hidden;
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
 };
+const unclear="This crop is too unclear for a reliable match. Try a tighter crop or upload a clearer photo. If it’s still unclear, check with the prescriber or a pharmacist.";
 function cards(){
   $("undo").hidden=!excluded.length;
   cardButtons.clear();
   $("cards").replaceChildren();$("unmatched").replaceChildren();
   const groups=reviewGroups(items);
-  const pending=groups.filter(({item})=>!medicineEvidence(item)).length;
+  $("secondaryRows").replaceChildren();
+  const other=groups.filter(({item})=>secondaryRole(item)).length;
+  $("secondaryArea").hidden=!other;
+  const pending=groups.filter(({item})=>!medicineEvidence(item)).length-other;
   $("unmatchedArea").hidden=!pending;
   const failed=groups.filter(({item})=>item.error).length;
   $("resultCount").textContent=groups.length?
-    [groups.length-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
-  if(pending===groups.length&&pending&&!reviewToggled)$("unmatched").hidden=false;
+    [groups.length-other-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
+  if(pending===groups.length-other&&pending&&!reviewToggled)$("unmatched").hidden=false;
   const spellings=groups.filter(({item})=>!medicineEvidence(item)&&item.suggestion).length;
-  $("toggleRegions").textContent="Items needing review ("+pending+")"+
+  $("toggleRegions").textContent="Medicine Lines to Review ("+pending+")"+
     (spellings?" · "+spellings+" spelling suggestion"+(spellings===1?"":"s"):"");
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
   $("empty").hidden=groups.length>0;
@@ -453,14 +495,24 @@ function cards(){
   $("saveArea").hidden=!groups.some(saveable)||!session?.user;
   groups.forEach(({item:row,notes},n)=>{
     const matched=medicineEvidence(row);
-    const b=button($(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n)});
+    const role=secondaryRole(row);
+    const b=button(role?$("secondaryRows"):$(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n)});
     cardButtons.set(row,b);
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
     if(row.item_id)b.setAttribute("data-item-id",row.item_id);
+    if(role){
+      el(b,"strong",role+" · Item "+(n+1));
+      preview(b,row);
+      el(b,"span","Open to inspect or recrop.");
+      return;
+    }
     el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":"Review region "+(n+1)));
-    preview(b,row);
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":row.candidates?.length?"Possible · "+row.candidates[0].name:"Review region "+(n+1)));
+    const pair=el(b,"span","","crop-pair");
+    preview(pair,row);
+    if(row.source==="manual"||matched||row.box?.word)el(pair,"span",row.raw_text||"Unclear handwriting");
+    for(const c of row.candidates||[])if(c.explanation)el(b,"span",c.explanation);
     const form=observedForms(row);
     if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
     if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
@@ -485,10 +537,11 @@ function cards(){
         }
       }
       if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+      else if(row.reason==="insufficient image detail")el(b,"span",unclear);
       else if(row.error)el(b,"span",row.error);
       else if(row.kind!=="schedule"&&!row.correction)el(b,"span",row.status==="catalog match unavailable"
-        ?"No matching entry. Recrop just the name without numbering, form or timing."
-        :"Check the original or adjust the crop.");
+        ?"No verified catalog record for this reading."
+         :row.status==="unreadable"&&!row.reason?unclear:"Check the original or adjust the crop.");
       for(const note of notes){
         el(b,"span",timing(note)||"Possible instructions · check the handwriting");
         preview(b,note);
@@ -525,8 +578,8 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||
-        (spellingPreview(row)&&(row.suggestion_product?.clinical?.uses||row.suggestion_info?.uses))||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.information?.uses||
+        (spellingPreview(row)&&(row.suggestion_info?.uses))||"Information unavailable");
     }
   });
 }
@@ -567,14 +620,19 @@ function details(row,n,view=null){
       note.separate=true;d.close();cards();draw();
     });
   }
-  if(row.kind==="schedule"){
+  if(secondaryRole(row)&&row.kind!=="schedule"){
+    el(f,"p","Possible page information. Recrop if this contains a medicine.");
+  }else if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
   }else if(view||!row.correction||row.selection||row.information){
     const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
-    const record=view?view.example:row.product||reference?.example||(spellingPreview(row)?row.suggestion_product:null);
+    const record=!view&&row.selection?row.product:null;
     const id=record?.identity||{};
+    if(!record&&(row.options?.length||view?.example||row.suggestion_product||reference?.example)){
+      el(f,"p","Confirm the exact product below only if the original supports it. Correct the text first if needed.");
+    }
     const primaryInfo=view?null:row.information||(spellingPreview(row)&&row.suggestion_info);
-    const info={...(reference?.information||primaryInfo||{}),...(record?.clinical||{})};
+    const info=record?record.clinical:{...(reference?.information||primaryInfo||{})};
     el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
     if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
     if(view||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
@@ -626,14 +684,21 @@ function details(row,n,view=null){
     }
   }
   if(view?.catalogSearch)button(f,"Back to this reading",()=>details(row,n));
-  else if(row.kind!=="schedule"&&!row.product){
+  else if(!secondaryRole(row)&&row.kind!=="schedule"&&!row.product){
     el(f,"h3","Search by the letters you can read");
     const letters=field(f,"First letters");letters.maxLength=30;
+    if(row.candidates?.length&&!secondaryRole(row)){
+      button(f,"See more",()=>{
+        letters.value=row.candidates[0].name.slice(0,2);
+        letters.focus();
+        search.onclick();
+      });
+    }
     const forms=observedForms(row);
     const useForm=forms.length===1?field(f,"Filter by written form · "+forms[0],"checkbox"):null;
     if(useForm)useForm.checked=true;
     const matches=el(f,"div");
-    button(f,"Search catalog",async()=>{
+    const search=button(f,"Search catalog",async()=>{
       matches.replaceChildren();
       const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:useForm?.checked?forms[0]:""});
       if(!result)return;
@@ -648,14 +713,14 @@ function details(row,n,view=null){
       }
     });
   }
-  if(row.options?.length){
+  if(!view&&!secondaryRole(row)&&row.options?.length){
     el(f,"h3",row.reason==="ingredient only"?"Catalog products with this ingredient":"Explicit product choice · unverified");
     if(row.reason==="ingredient only")el(f,"p","The ingredient does not establish a brand. Choose only if the original identifies that product.");
     for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{
       const result=await lookup("/api/product",{text:row.correction||row.raw_text,id:id.id});
       if(!result)return;
       row.selection=id.id;row.product=result.product;row.selectionCatalog=result.catalog;
-      cards();d.close();
+      cards();details(row,n);
     });
   }
   if(row.kind!=="schedule"){
@@ -700,16 +765,21 @@ function details(row,n,view=null){
       related_reference:null,candidates:[],reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
-  if(row.candidates?.length){
+  if(row.candidates?.length&&!secondaryRole(row)){
     el(f,"h3","Possible names");
     for(const candidate of row.candidates){
+      if(candidate.explanation)el(f,"p",candidate.explanation);
       button(f,"View "+candidate.name,()=>details(row,n,candidate));
+      if(candidate.method==="partial")button(f,"Compare spelling · "+candidate.name,()=>{
+        fix.value=row.raw_text.replace(/[a-z?]+(?:…|[.]{2,}|[?][a-z]*)/i,candidate.name);
+        fix.oninput();fix.focus();
+      });
     }
   }
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
     el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
-  d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
+  d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!secondaryRole(row)&&!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
   $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
 }
 $("save").onclick=async()=>{
@@ -724,6 +794,7 @@ async function init(){
   const user=session.user;
   $("adminLink").hidden=user?.role!=="admin";
   if(user)$("accountLink").textContent=user.username;
+  if(path==="/account"){const link=el(root,"a","Doctor profiles");link.href="/doctors"}
   if(path==="/"){
     const state=await api("/api/state");
     readiness(state.readiness);

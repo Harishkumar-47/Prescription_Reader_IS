@@ -77,7 +77,8 @@ vm.runInContext("items=[rows[2],marks];cards()",ctx);
 assert.equal(nodes.unmatched.children.length,1);
 assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("morning 1 · afternoon 0 · night 0")));
 vm.runInContext("items=[marks];cards()",ctx);
-assert.match(nodes.unmatched.children[0].children[1].textContent,/Timing marks/);
+assert.equal(nodes.unmatched.children.length,0);
+assert.match(nodes.secondaryRows.children[0].children[0].textContent,/Timing/);
 assert.equal(separate([rows[2],{...marks,page:2}]).length,2);
 vm.runInContext('items=[{page:1,status:"needs review",raw_text:"Tab. Crocinn 650 mg",fields:{},suggestion:"Crocin",proposed_text:"Tab. Crocin 650 mg"}];cards();details(items[0],0)',ctx);
 assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("Similar spelling · Crocin")));
@@ -181,8 +182,10 @@ assert.equal(nodes.cards.children.length,0);
 const reviewLabels=nodes.unmatched.children.map(b=>b.children.map(x=>x.textContent).join(" "));
 assert.match(reviewLabels[0],/Unverified OCR · Sample text/);
 assert.match(reviewLabels[0],/Second reading · Other reading/);
-assert.doesNotMatch(reviewLabels[1],/Clinic header/);
-assert.match(reviewLabels[1],/Open to inspect/);
+assert.equal(reviewLabels.length,1);
+const metadata=nodes.secondaryRows.children[0].children.map(x=>x.textContent).join(" ");
+assert.doesNotMatch(metadata,/Clinic header/);
+assert.match(metadata,/Open to inspect/);
 
 vm.runInContext(`
   pages=[];
@@ -252,3 +255,13 @@ const scopedId=await vm.runInContext(`
 `,ctx);
 assert.deepEqual(scanRequests,[["/api/locate","80x70"],["/api/read","35x12"]]);
 assert.equal(scopedId,"2-0-25-37-35-12");
+const unchanged=vm.runInContext("unchanged",ctx);
+const models={primary:{sha256:"checkpoint"}};
+const row={box:ctx.box,source:"line proposals",rotation:0,alternativesEnabled:false,versions:{catalog:"1",models}};
+const layout={mode:row.source,catalog:"1",models};
+assert.ok(unchanged(row,layout,[row.box],row));
+for(const changed of [{error:"failed"},{rotation:90},{alternativesEnabled:true},{box:{...row.box,x:1}}])
+  assert.ok(!unchanged({...row,...changed},layout,[row.box],row));
+assert.ok(!unchanged(row,{...layout,catalog:"2"},[row.box],row));
+assert.ok(!unchanged(row,{...layout,models:{primary:{sha256:"other"}}},[row.box],row));
+console.log("Repeat scan checks passed");

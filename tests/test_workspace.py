@@ -382,7 +382,7 @@ def test_unconfirmed_or_conflicting_readings_never_select_ocid(app,raw):
 
 def test_ingredient_guidance_cannot_apply_to_different_product(app):
     seed=json.loads(Path("data/india.json").read_text())
-    seed["clinical"][-1]["product"]="in-dolo-650"
+    next(r for r in seed["clinical"] if r["source"].startswith("nhs-omeprazole"))["product"]="in-dolo-650"
     with pytest.raises(ValueError):
         catalog.sync(app.store,json.dumps(seed).encode())
 
@@ -789,3 +789,21 @@ def test_written_issue_date_is_separate_from_saved_time(app):
     saved,=accounts.account(app.store,session,"history",{})["records"]
     assert saved["issued_on"]=="2026-07-12" and saved["created"]!=saved["issued_on"]
     assert saved["items"][0]["evidence"]["item_id"]=="page1-item1"
+
+
+def test_partial_catalog_review(app):
+    for raw in ("DOL…", "C?OCI…", "DOL..."):
+        row=catalog.resolve(app.store, app.matcher,raw)
+        found=catalog.review_candidates(app.store,app.matcher,row,[],row["fields"])
+        assert [h["name"] for h in found]==["Crocin" if raw.startswith("C") else "Dolo"]
+        assert not row["product"] and found[0]["confidence"] is None
+        assert not catalog.review_candidates(app.store,app.matcher,dict(row,reason="crop disagreement"),[],{})
+    for raw in ("DOL… 500 mg","Cap. DOL…","DOL… SR","650","Q?T…","K…","NovelName"):
+        assert not catalog.partial_names(app.store,raw)
+    item=catalog.products(app.store)["in-dolo-650"]
+    assert item["sources"]["serious_effects"]["country"]=="GB"
+
+
+def test_single_entry_multi_line(app):
+    with pytest.raises(ValueError,match="Multiple lines"):
+        app.workspace.dispatch("/api/read",dict(image=pages.encoded(example()),single_entry=True),"")

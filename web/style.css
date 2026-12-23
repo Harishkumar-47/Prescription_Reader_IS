@@ -161,3 +161,4 @@ article { padding: 14px 0; border-top: 1px solid var(--line); }
   #home:not([data-view="results"]) .results-panel { display: none; }
   #viewport { max-height: 53dvh; }
 }
+.crop-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;overflow-wrap:anywhere}.crop-pair .snippet{width:100%}

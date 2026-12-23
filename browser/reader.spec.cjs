@@ -50,7 +50,7 @@ test('real local OCR through application',async({page})=>{
     for(const [i,result] of readings.entries()){
       const {raw_text,candidate,fields,status,product_id}=fixture.items[i];
       expect(result).toMatchObject({raw_text,candidate,fields,status});
-      expect(result.product?.id??null).toBe(product_id);
+      expect(result.product?.identity?.id??null).toBe(product_id);
       expect(result.versions.models.primary).toMatchObject({sha256:manifest.sha256,state:'loaded'});
       await expect(page.locator(`[data-region="${i}"]`)).toContainText(status);
     }
@@ -100,10 +100,10 @@ test.describe('deterministic browser checks',()=>{
     await page.locator('#analyze').click();
     await expect(page.locator('#message')).toContainText('Review each');
     const card=page.locator('.card').first();
-    await expect(card).toContainText('Fixture summary');
+    await expect(card).not.toContainText('Fixture summary');
     await card.click();await expect(page.locator('dialog')).toBeVisible();
-    await expect(page.locator('dialog')).toContainText('MRP · ₹12 / 10 tablets');
-    await expect(page.locator('#facts a').first()).toHaveAttribute('href','https://example.org');
+    await expect(page.locator('dialog')).not.toContainText('MRP · ₹12 / 10 tablets');
+    await expect(page.locator('dialog')).toContainText('Current price unavailable');
     await page.locator('#back').click();await expect(card).toBeFocused();
     await card.click();await page.getByText('Recrop and retry').click();
     await page.locator('#read').click();await expect(page.locator('#message')).toContainText('new reading');
@@ -220,6 +220,9 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   await expect(option).toBeVisible();
   await expect(card).not.toContainText('manufacturer lists');
   await option.click();
+  await expect(page.locator('#facts')).toContainText('manufacturer lists');
+  await expect(page.locator('#facts')).toContainText('severe allergic reactions');
+  await page.locator('#back').click();
   await expect(card).toContainText('Your choice');
   await expect(card).toContainText('Dalo Bio');
   await expect(card).toContainText('manufacturer lists');

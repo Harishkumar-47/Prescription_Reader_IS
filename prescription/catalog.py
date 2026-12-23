@@ -92,8 +92,9 @@ def sync(store, raw):
                 meta=json.loads(src[0])
                 if meta["country"]!="IN":
                     identity=db.execute("SELECT identity FROM product WHERE id=?",(record["product"],)).fetchone()
-                    require(identity and meta["url"]=="https://www.nhs.uk/medicines/omeprazole/" and
-                            json.loads(identity[0])["composition"]=={"Omeprazole":"20 mg"})
+                    allowed = {"https://www.nhs.uk/medicines/omeprazole/": {"Omeprazole":"20 mg"},
+                               "https://www.nhs.uk/medicines/paracetamol-for-adults/": {"Paracetamol":"650 mg"}}
+                    require(identity and allowed.get(meta["url"]) == json.loads(identity[0])["composition"])
                 for k,v in record["fields"].items():
                     require(k in FIELDS and isinstance(v,str) and v.strip())
                     row = db.execute("SELECT content FROM clinical WHERE product_id=? AND field=?",(record["product"],k)).fetchone()
@@ -523,6 +524,8 @@ def resolve(store, matcher, raw):
 
 def review_candidates(store,matcher,primary,hypotheses,observed):
     """Return up to three distinct names. Beam results never select a product."""
+    if primary.get("reason") in {"checkpoint disagreement", "crop disagreement", "reading reached token limit"}:
+        return []
     output=[]
     keys=set()
     guarded=("strength","form","route","release")
@@ -549,4 +552,32 @@ def review_candidates(store,matcher,primary,hypotheses,observed):
                            example=row.get("product") or row.get("suggestion_product") or related.get("example")))
         if len(output)==3:
             break
+    if not output and primary["status"] in {"catalog match unavailable","unreadable"}:
+        return partial_names(store, primary["raw_text"])
     return output
+
+
+def partial_names(store, raw):
+    """Explicit gaps only. Never promote a search hit into a resolved identity."""
+    name, fields = parse(raw)
+    match = re.fullmatch(r"([A-Za-z?]{3,32})(?:…|\.{2,})?", name)
+    if not match or not re.search(r"…|\?|\.{2,}", raw):
+        return []
+    fragment = match[1].lower()
+    visible = fragment.replace("?", "")
+    if len(visible) < 3 or not fragment[0].isalpha():
+        return []
+    pattern = fragment.replace("?", "[a-z]")
+    hits = {}
+    for product in products(store).values():
+        identity = product["identity"]
+        if not compatible(identity, fields):
+            continue
+        for label in product_names(identity):
+            if len(label) <= len(visible) or not re.match(pattern, label.casefold()):
+                continue
+            hits[label] = dict(name=label, evidence=raw, method="partial", confidence=None,
+                               status="review required", explanation=(
+                                   f"This may read {label} because {visible.upper()} appears in order. "
+                                   "Check the missing letters and formulation against the original."))
+    return sorted(hits.values(), key=lambda hit: (len(hit["name"]), hit["name"]))[:3]
