@@ -92,7 +92,9 @@ def sync(store, raw):
                 meta=json.loads(src[0])
                 if meta["country"]!="IN":
                     identity=db.execute("SELECT identity FROM product WHERE id=?",(record["product"],)).fetchone()
-                    allowed = {"https://www.nhs.uk/medicines/omeprazole/": {"Omeprazole":"20 mg"},
+                    allowed = {"https://www.nhs.uk/medicines/azithromycin/side-effects-of-azithromycin/": {"Azithromycin":"500 mg"},
+                               "https://www.nhs.uk/medicines/azithromycin/about-azithromycin/": {"Azithromycin":"500 mg"},
+                               "https://www.nhs.uk/medicines/omeprazole/": {"Omeprazole":"20 mg"},
                                "https://www.nhs.uk/medicines/paracetamol-for-adults/": {"Paracetamol":"650 mg"}}
                     require(identity and allowed.get(meta["url"]) == json.loads(identity[0])["composition"])
                 for k,v in record["fields"].items():

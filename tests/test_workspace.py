@@ -850,3 +850,16 @@ def test_prefix_search_preserves_variant_constraints(app):
     assert ids("Cro… 500")==["in-crocin-500"]
     for conflicting in ["Cro… 50 mcg","Cap. Cro… 650 mg","Cro… 650 mg SR","Cro… + Other","Cro… 6.5"]:
         assert ids(conflicting)==[]
+
+
+def test_azee_facts_follow_exact_variant_and_enabled_source(app):
+    store=app.store
+    def detail():
+        return app.workspace.dispatch("/api/product",dict(text="Azee 500 mg tablet",id="in-azee-500"),"")["product"]
+    product=detail()
+    assert product["sources"]["identity"]["country"]=="IN"
+    assert product["sources"]["uses"]["country"]=="GB"
+    assert "nausea" in product["clinical"]["common_effects"]
+    with store.connect() as db:
+        db.execute("UPDATE source SET enabled=0 WHERE id=?", (product["sources"]["common_effects"]["id"],))
+    assert "common_effects" not in detail()["clinical"] and "uses" in detail()["clinical"]

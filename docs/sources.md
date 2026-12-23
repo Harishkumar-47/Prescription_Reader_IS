@@ -84,3 +84,7 @@ The bundled snapshot has 93 legacy rows, 17 with use statements. The
 structured seed has 10 products, 9 with clinical statements and zero price
 observations. These counts describe bundled resources. There is no measured
 Indian population coverage denominator in this workspace.
+
+### Azithromycin ingredient guidance
+
+For the existing Indian Azee 500 mg tablet identity, the UK NHS [overview](https://www.nhs.uk/medicines/azithromycin/about-azithromycin/) and [side effects](https://www.nhs.uk/medicines/azithromycin/side-effects-of-azithromycin/) were reviewed by the publisher on 30 January 2026 and consulted on 23 December 2026. The local summaries apply only to the recorded single ingredient and strength. Each field retains its source. They establish neither Indian approval nor patient-specific use. The catalog contains no current verified price for this pack.
