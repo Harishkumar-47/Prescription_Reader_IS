@@ -127,3 +127,19 @@ Final local checks passed with 291 Python tests, four subtests and two deprecati
 Offline application dispatch used the original 09_synthetic_multi.png with the local epoch3 SHA above, two CPU threads, an isolated database and default decoding. The browser session ended before the initial scan could be collected. This rerun evaluated the application directly. Seven regions covered six medicine lines and a heading. The heading produced no candidate. Name-only raw OCR matched Aceta, Alatrol, Baclofen, Fexo, Azithrocin and Esoral (6/6, zero character and word errors). Five of six received a name suggestion. Fexo required review under the short-name guard. There were no variant labels or confirmed products. These synthetic examples cannot establish handwriting accuracy or a gain over an earlier model.
 
 The heading took 459.90 seconds including first load. The six regions took 38.15, 38.82, 46.72, 18.98, 51.56 and 37.48 seconds, respectively. Stop the offline run before preloading the browser server on a low-memory machine.
+
+## Numbered lists and difficult photo sections
+
+Generate a repeatable twelve-name layout test in the checkout. The destination must be a new file.
+
+```bash
+../.venv/bin/python scripts/long_list_fixture.py /tmp/practice-list.png
+```
+
+The headings and notes are distractors. On this generated PNG the previous fallback proposed 46 regions. The updated numbered detector located all 12 name regions, including the two-digit item numbers. Generated lists with 3, 8, 12 and 18 rows also yielded one name box per entry and kept separate strength and instruction strips. These checks cover layouts only.
+
+The existing three-entry demo failed because a width check ruled out the numbered detector on landscape crops. The revised detector yielded 3 rows instead of 16 regions on the same 1000 by 736 medicine section. Playwright passed those new boxes to the live reader using the original browser canvas and private epoch3 model. The first row returned Amodipine with an Amlodipine spelling suggestion. Telmisartan was exact. The last primary and padded readings disagreed, so suggestions were withheld. No change to the agreement rule. Restricting vertical bounds further gave the same three outcomes and was dropped. No dosage accuracy was measured.
+
+Six private photos were evaluated using de-identified sections, excluding personal details. The 31 manual text boxes were development references for geometry, not independent labels or a count of true medicines. At intersection over union 0.5 using scripts.page_metrics.pair, the previous detector overlapped 1/31 boxes (44 proposals). The revised detector overlapped 11/31 (42 proposals). The change came from two lists with repeated left-margin markers. Four sections saw no gain. Some names and suffixes extend beyond these word crops. Each such crop has its original row and a fragment warning. Explicit product selection on a fragment requires a transcription review. Use Include unmarked lines or manual selection for missed entries.
+
+Tests used Playwright with the local browser and original OCR server. The revised Python detector ran separately on the same inputs. The application needs a restart for the new catalog and detector. The new model-free detector, updated catalog and spelling suggestions do not constitute a trained recognition model. No private photos or labels are part of the repository.

@@ -101,3 +101,22 @@ The local CSV stores factual summaries and original links. No upload goes to the
 * [NHS baclofen](https://www.nhs.uk/medicines/baclofen/) and [NHS adult paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) for ingredient-level information. The existing Ace, Aceta and Napa mappings do not establish a particular variant.
 
 Short names remain blocked from automatic identification. The reviewer may explicitly browse the exact spelling. A brand spelling beside a malformed number cannot establish the missing strength.
+
+### Long-list development review
+
+The new Metformin, Atorvastatin, Levothyroxine, Amoxicillin, Losartan and Cetirizine entries and the expanded Folic Acid entry link to the corresponding NHS ingredient pages. These are general UK summaries, checked on 23 December 2026, with no patient advice, product confirmation or Indian price. [Beximco](https://beximco-pharma.com/cdn/bpl/product/pdf/relentus.pdf) identifies the Bangladesh brand Relentus. The associated information also draws on [MedlinePlus](https://medlineplus.gov/druginfo/meds/a601121.html). A reading from an unlabelled development crop prompted that lookup. It is not a verified label.
+
+### Comparison with public OCR projects
+
+Reviewed the following project documentation. No third-party code, models, datasets or hosted inference were installed or imported. These are architectural comparisons. No scores are comparable to independent prescription item accuracy on our inputs.
+
+| Repository | What its evidence covers | Decision |
+|---|---|---|
+| [PrescriptionOCR_TrOCR](https://github.com/DaZaiOsamu007/PrescriptionOCR_TrOCR) | PaddleOCR detection and RxHandBD TrOCR. The listed CER and exact match figures are targets. | Keep layout separate from transcription and avoid transmitting prescriptions to the described hosted extractor. No reuse license verified. |
+| [doctors-prescription](https://github.com/sanketnaik99/doctors-prescription) | The reported validation score concerns an EMNIST character CNN. | Keep connected handwriting intact. Review local contrast and segmentation independently. No reuse license verified. |
+| [SimpleHTR](https://github.com/githubharald/SimpleHTR) | MIT code, IAM word and line recognition with sequence decoding. | Match crop granularity to recognition training. The IAM validation figures cannot establish drug identity. |
+| [docTR](https://github.com/mindee/doctr) | Apache 2.0 code, document detection and recognition architectures. | Investigate detection separately if the lightweight layout fallback misses a list. No extra detector enabled here. |
+| [EasyOCR](https://github.com/JaidedAI/EasyOCR) | Apache 2.0 code, CRAFT and CRNN. | General text detection does not supply medicine-to-instruction links. |
+| [Microsoft TrOCR](https://github.com/microsoft/unilm/tree/master/trocr) | IAM checkpoints and text recognition evaluation. The repository refers to its root license and component-specific terms. | Retain the maintainer's private checkpoint. Public pretrained weights do not reproduce it. |
+
+Two additional Bangladesh references were checked after the unlabelled development run. [Opsonin Renova](https://www.opsonin-pharma.com/uploads/pdf/pdf_1613639592.pdf) and [NHS paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) support the ingredient note. [ACI Cartilex](https://www.aci-bd.com/Brand/Cartilex.pdf) describes a combination for the plain brand. Do not transfer it to [Cartilex Plus](https://www.aci-bd.com/Brand/Cartilex%20Plus.pdf). Neither a confirmed product nor an Indian price follows from a name alone.

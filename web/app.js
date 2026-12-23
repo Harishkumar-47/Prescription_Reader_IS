@@ -518,7 +518,8 @@ function cards(){
     if(fragment&&!secondaryRole(row))el(b,"span","Check spelling · "+fragment.name+" · unclear ending “"+fragment.suffix+"”");
     const form=observedForms(row);
     if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
-    if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
+    if(row.box?.partial_name)el(b,"span","Name fragment · check the full line for suffixes and strength");
+    else if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
     if(row.user_instruction){
@@ -682,6 +683,7 @@ function details(row,n,view=null){
     el(evidence,"p","The letters match the catalog spelling "+fragment.name+". The ending “"+fragment.suffix+"” is unclear. Check the complete name, strength and unit before correcting.");
   }
   if(row.box?.word){
+    if(row.box.partial_name&&!row.correction)el(evidence,"p","Only part of this line was read. Check the suffix, form and strength. Enter the full transcription before choosing a product.");
     el(evidence,"strong","Word sent to the reader");
     preview(evidence,{page:row.page,box:row.box.word});
     if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
@@ -821,7 +823,7 @@ function details(row,n,view=null){
       }
     });
   }
-  if(!view&&!secondaryRole(row)&&row.options?.length){
+  if(!view&&!secondaryRole(row)&&row.options?.length&&(!row.box?.partial_name||row.correction)){
     el(f,"h3",row.reason==="ingredient only"?"Catalog products with this ingredient":"Explicit product choice · unverified");
     if(row.reason==="ingredient only")el(f,"p","The ingredient does not establish a brand. Choose only if the original identifies that product.");
     for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{

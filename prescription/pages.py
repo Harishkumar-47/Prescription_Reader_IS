@@ -198,17 +198,61 @@ def list_regions(ink):
     return result
 
 
-def numbered_regions(im):
-    """Propose first words only for repeated markers with a separate right column."""
+def local_ink(im,threshold):
+    """Estimate foreground under uneven lighting without changing the crop."""
     from PIL import ImageFilter
     import numpy as np
-    w,h=im.size
-    if w<300 or h<w:
-        return []
     gray=im.convert("L")
-    background=gray.filter(ImageFilter.GaussianBlur(w/100))
-    # Local contrast avoids joining rows through shadows at the page edge.
-    ink=np.asarray(background,dtype=np.int16)-np.asarray(gray)>32
+    background=gray.filter(ImageFilter.GaussianBlur(max(2,im.width/100)))
+    return np.asarray(background,dtype=np.int16)-np.asarray(gray)>threshold
+
+
+def margin_regions(im):
+    """Find compact repeated markers and an aligned word column on a cropped list."""
+    w,h=im.size
+    if w<180 or h<w*.55:
+        return []
+    ink=local_ink(im,28)
+    marks=bands(ink[:,:w//10].sum(1),1,max(2,w//250))
+    result=[]
+    for top,end in marks:
+        height=end-top
+        if not .045*w<=height<=.17*w:
+            continue
+        mark=bands(ink[top:end,:w//9].sum(0),1,w//60)
+        if not mark or mark[0][1]-mark[0][0]<.4*height:
+            continue
+        # Require a distinct writing block after the marker and any prefix.
+        # A stroke reaching through to a second column is unsafe to isolate.
+        runs=bands(ink[top:end].sum(0),1,w//60)
+        name=next(((a,b) for a,b in runs if a>.18*w and b-a>.12*w),None)
+        if not name:
+            return []
+        a,b=name
+        if a>.45*w or b>.8*w:
+            return []
+        pad=max(2,round(height*.13))
+        y=max(0,top-pad)
+        rh=min(h,end+pad)-y
+        # A suffix can sit just beyond the first word. Preserve the complete
+        # row and offer it for review before a product can be selected.
+        result.append(dict(x=0,y=y,w=w,h=rh,partial_name=True,
+                           word=dict(x=a-pad,y=y,w=b-a+2*pad,h=rh)))
+    if len(result)<4:
+        return []
+    starts=[r["word"]["x"] for r in result]
+    gaps=[v["y"]-u["y"] for u,v in zip(result,result[1:])]
+    if max(starts)-min(starts)>.11*w or min(gaps)<w*.1 or max(gaps)>2*min(gaps):
+        return []
+    return result
+
+
+def numbered_regions(im):
+    """Propose first words only for repeated markers with a separate right column."""
+    w,h=im.size
+    if w<300:
+        return []
+    ink=local_ink(im,32)
     ink[:,:w//60]=False
     ink[:,-w//60:]=False
     result=[]
@@ -220,11 +264,15 @@ def numbered_regions(im):
         runs=bands(ink[top:end].sum(0),max(1,w//512),w//90)
         if len(runs)<3:
             continue
+        # A narrow first digit may leave two separate runs in e.g. 11).
+        if (len(runs)>=4 and runs[1][0]-runs[0][1]<.5*height and
+                runs[1][1]-runs[0][0]<=1.6*height):
+            runs[0][1]=runs.pop(1)[1]
         (x,r),(a,b)=runs[:2]
         if ink[top:end,x:r].any(axis=1).sum()<height*.4:
             continue
-        if not (.02*w<x<.14*w and .3*height<=r-x<=height and
-                .5*height<a-r<2*height and 2*height<b-a<w*.45):
+        if not (.02*w<x<.14*w and .3*height<=r-x<=2.1*height and
+                .5*height<a-r<3.25*height and 2*height<b-a<w*.45):
             continue
         if not any(c>.7*w and c-d>1.8*height for (_,d),(c,_) in zip(runs[1:],runs[2:])):
             continue
@@ -239,8 +287,10 @@ def numbered_regions(im):
         rh=min(h,end+pad)-y
         result.append(dict(x=x-pad,y=y,w=w-x+pad,h=rh,multiple_words=bool(multiple),
                            word=dict(x=a-pad,y=y,w=b-a+2*pad,h=rh)))
-    if len(result)<3 or len(result)>100:
+    if len(result)<3:
         return []
+    # A cropped list can be wider than tall. Require a repeated margin and
+    # name column, allowing room for a second digit in the item number.
     for col in ([row['x'] for row in result],[row['word']['x'] for row in result]):
         if max(col)-min(col)>.035*w:
             return []
@@ -254,6 +304,8 @@ def numbered_regions(im):
         edge=min(result[i+1]["y"] if i+1<len(result) else h,word["y"]+int(4*h0))
         evidence=[]
         for top,end in rows:
+            if top>=edge:
+                break
             if top<word["y"] or end>edge or end-top<.28*h0:
                 continue
             same=top<word["y"]+h0
@@ -278,7 +330,7 @@ def lines(im, *, prefer_list=True):
     h,w=ink.shape
     if not .0004<ink.mean()<.42:
         return []
-    marked=(list_regions(ink) or numbered_regions(im)) if prefer_list else []
+    marked=(list_regions(ink) or numbered_regions(im) or margin_regions(im)) if prefer_list else []
     if marked:
         return marked
     result=[]
@@ -286,10 +338,7 @@ def lines(im, *, prefer_list=True):
     if any(end-start>.09*h for start,end in bands_on_page):
         # A large continuous shadow can join separate writing lines.
         # Find local contrast on a separate mask and keep source pixels intact.
-        import numpy as np
-        from PIL import ImageFilter
-        gray=im.convert("L")
-        local=np.asarray(gray.filter(ImageFilter.GaussianBlur(max(2,w/100))),dtype=np.int16)-np.asarray(gray)>30
+        local=local_ink(im,30)
         local[:,:max(1,w//80)]=False
         local[:,-max(1,w//80):]=False
         local[:,local.mean(0)>.62]=False

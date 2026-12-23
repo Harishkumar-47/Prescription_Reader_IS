@@ -908,3 +908,80 @@ def test_practice_reference_uses_sourced_ingredient_guidance(app,name):
     assert info["uses"] and info["scope"] and info["information_source"].startswith("https://")
     assert info.get("common_effects") or info.get("serious_effects")
     assert not result["product"]
+
+
+@pytest.mark.parametrize("count,step", [(3,145),(8,153),(12,139),(18,95)])
+def test_numbered_landscape_and_long_lists(app,count,step):
+    page=Image.new("RGB",(800,count*step+30),"white")
+    draw=ImageDraw.Draw(page)
+    for i in range(count):
+        y=10+i*step
+        for x,text in [(50,f"{i+1})"),(135,"Example"),(340,"10 mg"),(640,"Qty 30")]:
+            draw.text((x,y),text,fill="black",font_size=32)
+        draw.text((135,y+50),"1-0-0",font_size=30,fill="black")
+    result=app.workspace.dispatch("/api/locate",{"image":pages.encoded(page)},"")
+    assert result["mode"]=="list words" and not result["truncated"]
+    assert len(result["regions"])==count
+    for i,entry in enumerate(result["regions"]):
+        name=entry["word"]
+        assert 100<name["x"]<150 and 250<name["x"]+name["w"]<340
+        assert name["y"]<=35+i*step<name["y"]+name["h"]
+        assert [r["kind"] for r in entry["context"]]==["inline","below"]
+        for box in entry["context"]:
+            assert box["x"]+box["w"]<640
+            assert i*step<=box["y"]<box["y"]+box["h"]<=10+(i+1)*step
+
+
+def test_new_long_fixture_and_generic_sources(app):
+    from scripts.long_list_fixture import fixture, NAMES
+    im=fixture()
+    rows=pages.lines(im)
+    assert len(rows)==len(NAMES)
+    for i,(entry,name) in enumerate(zip(rows,NAMES)):
+        y=85+i*134
+        word=entry["word"]
+        assert word["y"]<=y+20<word["y"]+word["h"]
+        assert 120<word["x"]<160 and word["x"]+word["w"]<700
+        assert entry["multiple_words"] == (" " in name)
+        item=catalog.resolve(app.store,app.matcher,name)
+        assert item["candidate"]==name and not item["product"]
+        assert item["information"]["uses"]
+        if i<6 or name=="Folic Acid":
+            assert "https://www.nhs.uk/" in item["information"]["information_source"]
+            assert item["information"]["common_effects"]
+
+
+def test_margin_words_keep_original_line_and_withhold_on_misalignment():
+    im=Image.new("RGB",(530,510),"white")
+    draw=ImageDraw.Draw(im)
+    for y in (50,150,250,350,450):
+        draw.ellipse((9,y-16,45,y+16),outline="black",width=3)
+        draw.text((65,y-20),"T.",font_size=32,fill="black")
+        draw.text((145,y-20),"Example",font_size=32,fill="black")
+        draw.text((320,y-20),"SR 20",font_size=32,fill="black")
+    proposals=pages.margin_regions(im)
+    assert len(proposals)==5
+    for entry in proposals:
+        assert entry["partial_name"] and entry["w"]==im.width
+        assert 112<entry["word"]["x"]<160
+        assert entry["word"]["x"]+entry["word"]["w"]<320
+    draw.rectangle((115,225,529,280),fill="white")
+    draw.text((260,230),"Example",font_size=32,fill="black")
+    assert pages.margin_regions(im)==[]
+    assert pages.margin_regions(im.crop((0,0,530,200)))==[]
+
+
+def test_foreign_reference_never_confirms_indian_product(app):
+    row=catalog.resolve(app.store,app.matcher,"relentus")
+    assert row["information"]["generic_name"]=="Tizanidine"
+    assert "Bangladesh" in row["information"]["scope"]
+    assert row["product"] is None and not row["options"]
+
+
+@pytest.mark.parametrize("name",["Renova","Cartilex"])
+def test_brand_reference_cannot_supply_variant_or_inherit_suffix(app,name):
+    row=catalog.resolve(app.store,app.matcher,name)
+    assert row["information"]["uses"] and "Bangladesh" in row["information"]["scope"]
+    assert row["product"] is None and not row["options"]
+    variant=catalog.resolve(app.store,app.matcher,name+" Plus")
+    assert not variant["information"] and not variant["product"]

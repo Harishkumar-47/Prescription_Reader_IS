@@ -71,6 +71,15 @@ assert.match(nodes.catalogNotice.textContent,/Restart/);
 ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[],catalog_lookup_version:1})});
 await vm.runInContext("init()",ctx);
 assert.equal(nodes.catalogNotice.hidden,true);
+const fragmentRow={page:1,status:"needs review",raw_text:"Example",fields:{},options:[{brand:"Example",strength:"10 mg",form:"tablet"}],
+  box:{x:0,y:0,w:200,h:40,partial_name:true,word:{x:50,y:0,w:90,h:40}}};
+ctx.fragmentRow=fragmentRow;
+vm.runInContext("items=[fragmentRow];details(items[0],0)",ctx);
+assert.ok(nodes.facts.children[0].children.some(n=>n.textContent.startsWith("Only part")));
+assert.ok(!nodes.facts.children.some(n=>n.textContent==="Example 10 mg tablet"));
+fragmentRow.correction="Example 10 mg tablet";
+vm.runInContext("details(items[0],0)",ctx);
+assert.ok(nodes.facts.children.some(n=>n.textContent==="Example 10 mg tablet"));
 const savedFetch=ctx.fetch;
 ctx.fetch=async(path,options)=>{
   assert.equal(path,"/api/catalog-prefix");
