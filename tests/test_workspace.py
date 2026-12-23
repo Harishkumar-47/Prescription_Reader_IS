@@ -823,3 +823,20 @@ def test_failed_ocr_then_reviewed_variant(app):
     assert "manufacturer lists" in record["clinical"]["uses"]
     assert "severe allergic reactions" in record["clinical"]["serious_effects"]
     assert record["prices"] == [] and reading["raw_text"] == original
+
+
+def test_footed_schedule_in_a_tight_crop():
+    from PIL import ImageFont
+    from itertools import product
+    font=ImageFont.truetype("DejaVuSans.ttf",34)
+    def crop(text):
+        image=Image.new("RGB",(320,90),"white")
+        ImageDraw.Draw(image).text((14,8),text,font=font,fill="black")
+        box=pages.lines(image)[0]
+        x,y,w,h=map(box.get,("x","y","w","h"))
+        return image.crop((x,y,x+w,y+h))
+    for digits in product("01",repeat=3):
+        text="-".join(digits)
+        assert pages.schedule_marks(crop(text))==text
+    for text in ("2-0-1","1-0-7","A-B-C","1+0+1","ABC","10 mg","650","1-0","1-0-1-0"):
+        assert pages.schedule_marks(crop(text)) is None, text

@@ -103,10 +103,14 @@ def bands(counts, minimum, gap):
     return result
 
 
-def ink_mask(im):
+def source_ink(im):
     import numpy as np
     gray=np.asarray(im.convert("L"))
-    ink=gray<min(185,np.percentile(gray,85)*.74)
+    return gray<min(185,np.percentile(gray,85)*.74)
+
+
+def ink_mask(im):
+    ink=source_ink(im)
     h,w=ink.shape
     # Suppress ruling lines and outer frames only in the detection mask.
     vertical=ink.mean(axis=0)>.76
@@ -308,11 +312,28 @@ def lines(im, *, prefer_list=True):
     return result
 
 
+def _footed_one(part):
+    """Require a continuous narrow stem, a left flag and a wide baseline."""
+    h,w=part.shape
+    if not .32*h <= w <= .78*h:
+        return False
+    mid=part[h//3:3*h//4]
+    stem=mid.all(0).nonzero()[0]
+    if not len(stem) or len(stem)>.33*w or mid.any(0).sum()>.42*w:
+        return False
+    if not .28*w<=stem.mean()<=.72*w or not part.any(1).all():
+        return False
+    top=part[:h//3]
+    return (top[:,:w//4].any() and not top[:,3*w//4:].any()
+            and part[-max(1,h//5):].sum(1).max()>=.8*w)
+
+
 def schedule_marks(im):
     """Recognize only clear binary digit/dash patterns as tentative timing marks."""
     if im.width < 2*im.height or im.width > 14*im.height:
         return None
-    ink=ink_mask(im)
+    # A tall numeral in a tight crop can resemble a page rule.
+    ink=source_ink(im)
     spans=bands(ink.sum(0),1,0)
     if len(spans)!=5:
         return None
@@ -333,7 +354,7 @@ def schedule_marks(im):
         if b-t<height*.65:
             return None
         part=ink[t:b,l:r]
-        if r-l<=.28*(b-t) and part.any(1).all():
+        if (r-l<=.28*(b-t) and part.any(1).all()) or _footed_one(part):
             marks.append("1")
         elif .38*(b-t)<=r-l<=1.35*(b-t):
             # A zero needs ink around a clear centre on both axes.
