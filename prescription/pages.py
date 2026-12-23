@@ -296,8 +296,17 @@ def lines(im, *, prefer_list=True):
         local[local.mean(1)>.62,:]=False
         local_bands=bands(local.sum(1),max(3,w//135),max(2,h//350))
         if len(local_bands)>len(bands_on_page) and local.sum()>.0004*w*h:
-            ink=local
-            bands_on_page=local_bands
+            # Only replace a suspected shadow band that actually separates.
+            # Switching the whole page can cut narrow connecting strokes.
+            refined=[]
+            for top,bottom in bands_on_page:
+                parts=[(a,b) for a,b in local_bands if top<=a<b<=bottom]
+                if bottom-top>.09*h and len(parts)>1:
+                    ink[top:bottom]=local[top:bottom]
+                    refined.extend(parts)
+                else:
+                    refined.append((top,bottom))
+            bands_on_page=refined
     for top,bottom in bands_on_page:
         height=bottom-top
         if height<max(5,h//400):

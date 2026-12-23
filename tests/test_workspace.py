@@ -877,3 +877,15 @@ def test_new_upload_can_preview_while_old_model_call_finishes(app):
     with pytest.raises(ValueError):
         w.dispatch("/api/pages",{"image":"bad"},"")
     assert len(w.dispatch("/api/pages",data,"")["pages"])==1
+
+
+def test_tall_line_elsewhere_does_not_split_thin_connected_letter():
+    im=Image.new("RGB",(1024,1500),"white")
+    draw=ImageDraw.Draw(im)
+    draw.rectangle((90,100,250,260),fill="black")
+    draw.rectangle((110,500,200,515),fill="black")
+    draw.rectangle((140,515,143,550),fill="black")
+    draw.rectangle((100,550,360,600),fill="black")
+    boxes=pages.lines(im,prefer_list=False)
+    assert len(boxes)==2
+    assert boxes[1]["y"]<=500 and boxes[1]["y"]+boxes[1]["h"]>600
