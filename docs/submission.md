@@ -143,3 +143,26 @@ The existing three-entry demo failed because a width check ruled out the numbere
 Six private photos were evaluated using de-identified sections, excluding personal details. The 31 manual text boxes were development references for geometry, not independent labels or a count of true medicines. At intersection over union 0.5 using scripts.page_metrics.pair, the previous detector overlapped 1/31 boxes (44 proposals). The revised detector overlapped 11/31 (42 proposals). The change came from two lists with repeated left-margin markers. Four sections saw no gain. Some names and suffixes extend beyond these word crops. Each such crop has its original row and a fragment warning. Explicit product selection on a fragment requires a transcription review. Use Include unmarked lines or manual selection for missed entries.
 
 Tests used Playwright with the local browser and original OCR server. The revised Python detector ran separately on the same inputs. The application needs a restart for the new catalog and detector. The new model-free detector, updated catalog and spelling suggestions do not constitute a trained recognition model. No private photos or labels are part of the repository.
+
+### Browser results and recorded-output replay
+
+Playwright used the real epoch3 reader on port 8003 with the prior catalog. The local revised detector supplied the boxes for the new 12-name sheet. The input was synthetic text in DejaVu Sans, not a held-out handwriting test. All names below were defined before OCR. The model, weights and matching thresholds stayed the same. The updated catalog was checked by replaying the recorded OCR strings and the actual padded readings through the Python review logic. This isolates the catalog change and is not a full browser run on the restarted server.
+
+| Name | Raw text | Original candidate | Revised review candidate |
+|---|---|---|---|
+| Metformin | Metfornin | — | withheld on disagreement |
+| Atorvastatin | Atorastatin | — | Atorvastatin |
+| Levothyroxine | Levothyroximee | — | Levothyroxine |
+| Amoxicillin | Amoxicilin | — | Amoxicillin |
+| Losartan | Lasartan | — | — |
+| Cetirizine | Cefrizine | — | — |
+| Amlodipine | Amodipine | Amlodipine | Amlodipine |
+| Telmisartan | Telmisartan | Telmisartan | Telmisartan |
+| Paracetamol | Paracetamol | Paracetamol | Paracetamol |
+| Baclofen | Baclofen | Baclofen | Baclofen |
+| Folic Acid | Fo inc Acid | — | — |
+| Azithrocin | Azithrocin | Azithrocin | Azithrocin |
+
+Case-insensitive exact OCR 4/12. Character errors 11/123. Expected name in review candidates 5/12 before and 8/12 in replay. Before secondary checks the catalog alone produced 9/12. The padded Metformin reading disagreed with the first transcription. Product-level accuracy cannot be measured from these labels.
+
+On the six de-identified WhatsApp sections Playwright used the local API with the earlier catalog. Twenty-nine of 31 manually selected regions produced text, two triggered the multiple-line warning and none produced a candidate. The ten new word boxes on the two affected photos were also read by the running checkpoint. None yielded candidates on that catalog. The updated reference list can retrieve additional related names offline, but there are no independently confirmed labels and no basis to count those as correct. No supervised training or clinical validation was performed.
