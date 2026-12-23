@@ -447,8 +447,7 @@ function spellingPreview(row){
 }
 function relatedLabel(row){
   const related=row.related_reference;
-  const example=related?.example?.identity;
-  return related?"Possible catalog match · "+[related.name,example?.strength].filter(Boolean).join(" "):"";
+  return related?"Possible catalog match · "+related.name:"";
 }
 function secondaryRole(row){
   if(row.kind==="schedule")return "Timing";
@@ -511,7 +510,7 @@ function cards(){
     el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":row.candidates?.length?"Possible · "+row.candidates[0].name:"Review region "+(n+1)));
     const pair=el(b,"span","","crop-pair");
     preview(pair,row);
-    if(row.source==="manual"||matched||row.box?.word)el(pair,"span",row.raw_text||"Unclear handwriting");
+    if(row.source==="manual"||matched||row.box?.word)el(pair,"span",row.raw_text?"Original · "+row.raw_text:row.error?"Read unavailable":"Unclear handwriting");
     for(const c of row.candidates||[])if(c.explanation)el(b,"span",c.explanation);
     const form=observedForms(row);
     if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
@@ -525,12 +524,12 @@ function cards(){
       const fields=row.context_readings.flatMap(ctx=>observations(ctx));
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
-    const alternatives=(row.candidates||[]).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
+    const alternatives=(row.candidates||[]).filter(c=>!c.explanation).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
     if(alternatives.length)el(b,"span","Other possible names · "+alternatives.join(", "));
     if(!matched){
       if(row.kind!=="schedule"&&!row.correction&&!row.error){
         if(row.source==="manual"||row.box?.word){
-          el(b,"span",row.raw_text?.trim()?"Unverified OCR · "+row.raw_text:"No readable text");
+
           if(row.secondary&&row.secondary!==row.raw_text)el(b,"span","Second reading · "+row.secondary);
         }else if(row.raw_text?.trim()){
           el(b,"span","Open to inspect the unverified text");
@@ -552,7 +551,7 @@ function cards(){
       el(b,"span","Readings disagree · check the name");
       el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
       el(b,"span","Second OCR · "+(row.secondary||"Unreadable"));
-    }else el(b,"span","Read · "+(row.raw_text||"No readable text"));
+    }
     for(const note of notes){
       el(b,"span",timing(note)||"Possible instructions · check the handwriting");
       preview(b,note);
@@ -563,7 +562,7 @@ function cards(){
     if(row.reason==="no compatible formulation")el(b,"span","Conflicting details · check strength, form and route");
     if(row.reason==="ingredient only"&&!row.selection)el(b,"span","Ingredient found · brand unconfirmed");
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
-    if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
+    if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved · open to review");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
     const observed=observations(row).filter(v=>v!==timing(row)).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
@@ -578,7 +577,7 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.information?.uses||
+      }else el(b,"span",row.error||row.information?.uses||
         (spellingPreview(row)&&(row.suggestion_info?.uses))||"Information unavailable");
     }
   });
@@ -632,7 +631,7 @@ function details(row,n,view=null){
       el(f,"p","Confirm the exact product below only if the original supports it. Correct the text first if needed.");
     }
     const primaryInfo=view?null:row.information||(spellingPreview(row)&&row.suggestion_info);
-    const info=record?record.clinical:{...(reference?.information||primaryInfo||{})};
+    const info=record?record.clinical:reference?.example?{}:(reference?.information||primaryInfo||{});
     el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
     if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
     if(view||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
@@ -765,7 +764,7 @@ function details(row,n,view=null){
       related_reference:null,candidates:[],reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
-  if(row.candidates?.length&&!secondaryRole(row)){
+  if(row.candidates?.length&&!secondaryRole(row)&&!row.selection){
     el(f,"h3","Possible names");
     for(const candidate of row.candidates){
       if(candidate.explanation)el(f,"p",candidate.explanation);

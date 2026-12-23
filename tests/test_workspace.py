@@ -807,3 +807,19 @@ def test_partial_catalog_review(app):
 def test_single_entry_multi_line(app):
     with pytest.raises(ValueError,match="Multiple lines"):
         app.workspace.dispatch("/api/read",dict(image=pages.encoded(example()),single_entry=True),"")
+
+
+def test_failed_ocr_then_reviewed_variant(app):
+    dispatch = app.workspace.dispatch
+    original = "Dalo Bio"
+    app.recognizer.predict = lambda _: (original,b"")
+    reading = app.workspace.read("image","")
+    assert not reading["options"] and not reading["product"]
+    reviewed = {"text":"Dolo 650 mg tablet"}
+    variants = dispatch("/api/correction",reviewed,"")
+    assert [v["id"] for v in variants["options"]] == ["in-dolo-650"]
+    record = dispatch("/api/product",dict(reviewed,id="in-dolo-650"),"")["product"]
+    assert record["identity"]["composition"] == {"Paracetamol":"650 mg"}
+    assert "manufacturer lists" in record["clinical"]["uses"]
+    assert "severe allergic reactions" in record["clinical"]["serious_effects"]
+    assert record["prices"] == [] and reading["raw_text"] == original

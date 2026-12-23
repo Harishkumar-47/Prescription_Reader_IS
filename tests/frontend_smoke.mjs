@@ -180,7 +180,7 @@ vm.runInContext(`
 `,ctx);
 assert.equal(nodes.cards.children.length,0);
 const reviewLabels=nodes.unmatched.children.map(b=>b.children.map(x=>x.textContent).join(" "));
-assert.match(reviewLabels[0],/Unverified OCR · Sample text/);
+assert.ok(nodes.unmatched.children[0].children.flatMap(x=>x.children).some(c=>c.textContent==="Original · Sample text"));
 assert.match(reviewLabels[0],/Second reading · Other reading/);
 assert.equal(reviewLabels.length,1);
 const metadata=nodes.secondaryRows.children[0].children.map(x=>x.textContent).join(" ");
@@ -194,9 +194,9 @@ vm.runInContext(`
     clinical:{uses:"Pain and fever"}},information:{serious_effects:"Allergic reaction",name_source:"https://example.org/info"}
   }}];cards();details(items[0],0);
 `,ctx);
-assert.match(nodes.title.textContent,/Possible catalog match · Dolo 650 mg/);
-assert.ok(nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
-assert.ok(nodes.facts.children.some(x=>x.href==="https://example.org/info"));
+assert.equal(nodes.title.textContent,"Possible catalog match · Dolo");
+assert.ok(!nodes.facts.children.some(x=>x.textContent==="Allergic reaction"));
+assert.ok(!nodes.facts.children.some(x=>x.href==="https://example.org/info"));
 assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
 vm.runInContext(`
   items=[{page:1,status:"candidate identified",raw_text:"T. Example 10 mg",fields:{form:["Tab"]},

@@ -55,3 +55,32 @@ Use a private JSON label file only for a permitted independently reviewed crop. 
 - Two verified remote side tips were 267490e and 7fb1aa5. Comparisons ran in the available local worktrees, including local edits on photo and the two additional form commits. Develop and the integration worktree were separate.
 - Clinical coverage is limited to the bundled records. The adult paracetamol adverse effect summary for Dolo uses [NHS adult paracetamol guidance](https://www.nhs.uk/medicines/paracetamol-for-adults/), reviewed March 24, 2026. This UK ingredient information is labeled separately from the Indian source for product use. No purchase links are asserted.
 - Never treat exact string equality, character similarity, or user selection as professional verification. No new training, calibrated confidence, writer-disjoint evaluation or clinical validation was performed.
+
+## Development runs on 23 December 2026
+
+Intel Core i5-10210U, 7.6 GiB RAM, CPU with two OpenMP and MKL threads. Tests overlapped the probe and the host used swap. No speedup can be inferred from these elapsed seconds. Python dispatch ran without a browser because loopback binding was denied. Both extension connection and standalone Chromium failed. No visible-result time was measured.
+
+| Input | Develop default | Integration default | Whole diagnostic |
+|---|---|---|---|
+| Printed Crocin 650 mg tablet | crocin 650 Injection Tablet, 464.65 cold | same, 64.14 warm | Croving5omgtablet, 634.87 cold |
+| Handwritten Dolo 650 | Dalo Bio, 37.39 | same, 31.30 | Dalo Gso, 19.19 |
+| Handwritten Paracetamol | Paracetamol, 59.55 | same, 45.82 | Paracetamol, 30.87 |
+| Handwritten Tusq | Tusq, 45.23 | same, 37.23 | Tusq, 30.04 |
+
+The practice JPEG was decoded and PNG-encoded for integration. Ignoring case, handwriting exact matches and suggestion coverage were 2/3 on both branches, CER 4/23 (17.39%). Both proposals were correct at ingredient or family level. No full variant labels were available. Printed exact 0/1, CER 9/20 split and 6/20 whole. Both modes abstained. Whole decoding stays optional.
+
+Integration application initialization took 4.03 seconds. Warm page probe on the synthetic image used these regions in order. The 17.41 second locate measurement happened before loading weights. Detector proposals were identical across branches. The same synthetic page on develop, local form and local photo returned in 6.28, 8.17 and 1.03 seconds respectively, in separate processes under variable load.
+
+| Expected | Actual | Warm read seconds |
+|---|---|---|
+| CLINIC | cl Nex c | 43.323 |
+| Patient: Example | patient example | 27.686 |
+| Tab. Crocin 650 mg | Tablet crocin 650 Injection | 57.806 |
+| 1-0-1 | I-o-1 | 24.708 |
+| Tab. Calpol 500 mg | Tablet Calrol 500 Injection | 48.350 |
+| Cap. Q??t | Capsule Azizt | 46.090 |
+| Clinic hours | c inic nours | 60.676 |
+
+Combined detection and warm read times sum to 326.04 seconds, excluding UI and load. Name/product proposals 0/3, resolved named items 0/2, distractors proposed as medicines 0/4. Unreadable identity was kept unresolved. Header, schedule and footer OCR errors can still create extra review regions. No tuned response for these images was added.
+
+284 Python tests and four subtests passed in the main run. Subsequent focused runs also passed manual multi-line rejection, partial name search, source restrictions and correction followed by variant lookup. Node smoke checks passed. Real and mocked Playwright suites remain unverified.
