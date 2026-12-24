@@ -12,6 +12,7 @@ class Workspace:
     def __init__(self, app):
         self.app = app
         self.processing = threading.BoundedSemaphore(1)
+        self.previews = threading.BoundedSemaphore(1)
         self.signins = threading.BoundedSemaphore(1)
         with app.store.connect() as db:
             accounts.migrate(db)
@@ -34,12 +35,14 @@ class Workspace:
                 installed=(checkpoint_ready(reader.model_path) and not missing_dependencies()
                            and len(list(reader.model_path.glob("*.safetensors")))==1)
                 states[key]=dict(folder=reader.model_path.name,sha256=reader.digest,
-                                 state="loaded" if reader.digest else "installed" if installed else "unavailable")
+                                 state="loading" if reader.loading else "loaded" if reader.digest else "installed" if installed else "unavailable")
         return states
 
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
+        if path=="/api/catalog-prefix":
+            return catalog.browse_prefix(self.app.store,payload.get("prefix"),payload.get("form",""),payload.get("evidence",""))
         if path=="/api/instruction":
             raw=payload.get("text")
             if not isinstance(raw,str) or not raw.strip() or len(raw)>256:
@@ -74,18 +77,34 @@ class Workspace:
                 self.signins.release()
         if path in {"/api/medicines","/api/review"}:
             raise PermissionError("Use the account or administrator tools.")
+        # A cancelled GPU/CPU call may still be finishing. Permit one bounded
+        # image/PDF preparation without starting another recognition worker.
+        if path=="/api/pages":
+            if not self.previews.acquire(False):
+                raise RuntimeError("Preparing another preview. Retry in a moment.")
+            try:
+                return {"pages": pages.pages(payload.get("image"))}
+            finally:
+                self.previews.release()
         if not self.processing.acquire(False):
             raise RuntimeError("Reader busy. Wait for the current crop and retry.")
         try:
             value = payload.get("image")
-            if path=="/api/pages":
-                return {"pages":pages.pages(value)}
             if path=="/api/locate":
-                return pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
+                layout = pages.locate(self.app.pipeline,value,all_lines=payload.get("all_lines") is True)
+                layout.update(catalog=catalog.snapshot(self.app.store), models=self.readiness())
+                return layout
             if path=="/api/context":
                 return {"lines":self.instructions(payload.get("context"))}
             if path=="/api/read":
                 im=pages.image(pages.decode(value))
+                if payload.get("single_entry") is True and im.height > 80:
+                    # Count strong, vertically separated bands even on tall pages
+                    # where the word splitter ignores lines below h/9.
+                    ink = pages.ink_mask(im)
+                    lines = pages.bands(ink.sum(1), max(3, im.width//150), max(3, im.height//35))
+                    if sum(b-a >= max(8, im.height//25) for a,b in lines)>1:
+                        raise ValueError("Multiple lines detected. Select one medicine line.")
                 if im.width*im.height>5000000:
                     raise ValueError("Choose a smaller region.")
                 row=self.read(value,payload.get("pdf",""),im, name_only=payload.get("name_only") is True,
@@ -143,7 +162,13 @@ class Workspace:
                     chips=pages.word_crops(im)
                     if len(chips)>9:
                         continue
-                    if hasattr(reader,"predict_images"):
+                    if hasattr(reader,"predict_checked"):
+                        decoded=[t for j in range(0,len(chips),4) for t in reader.predict_images(chips[j:j+4],checked=True)]
+                        if any(capped for _,capped in decoded):
+                            item.update(raw_text=" ".join(t for t,_ in decoded),error="Incomplete instruction",truncated=True)
+                            continue
+                        tokens=[t for t,_ in decoded]
+                    elif hasattr(reader,"predict_images"):
                         tokens=[t for j in range(0,len(chips),4) for t in reader.predict_images(chips[j:j+4])]
                     else:
                         tokens=[reader.predict(pages.encoded(chip))[0] for chip in chips]
@@ -170,28 +195,35 @@ class Workspace:
         if im is not None:
             chips=pages.word_crops(im)
             units=[value] if len(chips)==1 or (name_only and chips) else [pages.encoded(chip) for chip in chips]
-        def transcribe(reader):
-            return " ".join(reader.predict(chip)[0] for chip in units)
+        def transcribe(reader, inputs):
+            if hasattr(reader,"predict_checked"):
+                decoded=[reader.predict_checked(chip) for chip in inputs]
+                return " ".join(t for t,_,_ in decoded),any(cap for _,_,cap in decoded)
+            return " ".join(reader.predict(chip)[0] for chip in inputs),None
         hypotheses=[]
         if alternatives and im is not None and len(units)==1 and hasattr(self.app.recognizer,"decode_hypotheses"):
             hypotheses=self.app.recognizer.predict_images([im],alternatives=True)
-        raw=hypotheses[0]["text"] if hypotheses else transcribe(self.app.recognizer)
+        if hypotheses:
+            raw,primary_limit=hypotheses[0]["text"],hypotheses[0]["truncated"]
+        else:
+            raw,primary_limit=transcribe(self.app.recognizer,units)
         row=catalog.resolve(self.app.store,self.app.matcher,raw)
         norm=lambda s:" ".join(s.split()).casefold().rstrip(".,;:!?")
         if pdf:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
         second=None
+        second_limit=False
         if verifier and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference") or row["fields"].get("form") or name_only):
-            second=transcribe(verifier)
+            second,second_limit=transcribe(verifier,units)
             row["check_method"]="second checkpoint"
         elif im is not None and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference")):
             # A small white margin changes the resize without erasing strokes.
             # Check apparent matches only. Never promote a failed first read.
             chips=[im] if len(units)==1 else chips
-            second=" ".join(self.app.recognizer.predict(pages.encoded(
+            second,second_limit=transcribe(self.app.recognizer,[pages.encoded(
                 ImageOps.expand(chip, border=max(1,round(chip.height*.06)),fill="white")
-            ))[0] for chip in chips)
+            ) for chip in chips])
             row["check_method"]="same checkpoint with padding"
         if second is not None:
             row["secondary"]=second
@@ -203,15 +235,15 @@ class Workspace:
                 # A layout hint may keep a nearby mark grouped for review.
                 # It must never become a confirmed field or a product match.
                 row["form_hint"]=bool(row["fields"].get("form"))
-                row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
+                row.update(status="unreadable",related_reference=keep_related,suggestion=None,suggestion_info=None,suggestion_product=None,spelling_edits=[],proposed_text=None,candidate=None,information=None,product=None,options=[],
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[],field_spans=[])
                 if keep_related:
                     row["status"]="needs review"
-        primary_truncated=bool(hypotheses and hypotheses[0]["truncated"])
-        if primary_truncated:
+        if primary_limit or second_limit:
+            row.update(fields={},field_review=[],field_spans=[],secondary_truncated=bool(second_limit))
             row.update(product=None,candidate=None,options=[],information=None,related_reference=None,
-                       suggestion=None,suggestion_info=None,status="needs review",reason="reading reached token limit")
-        row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":None}]
+                       suggestion=None,suggestion_info=None,suggestion_product=None,status="needs review",reason="reading reached token limit")
+        row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":primary_limit}]
         evidence_fields=catalog.parse(raw)[1]
         row["candidates"]=catalog.review_candidates(self.app.store,self.app.matcher,row,hypotheses,evidence_fields)
         row["instruction_scope"]="selection" if name_only else "region"

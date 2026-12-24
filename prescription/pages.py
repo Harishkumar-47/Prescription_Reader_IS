@@ -103,10 +103,14 @@ def bands(counts, minimum, gap):
     return result
 
 
-def ink_mask(im):
+def source_ink(im):
     import numpy as np
     gray=np.asarray(im.convert("L"))
-    ink=gray<min(185,np.percentile(gray,85)*.74)
+    return gray<min(185,np.percentile(gray,85)*.74)
+
+
+def ink_mask(im):
+    ink=source_ink(im)
     h,w=ink.shape
     # Suppress ruling lines and outer frames only in the detection mask.
     vertical=ink.mean(axis=0)>.76
@@ -194,17 +198,116 @@ def list_regions(ink):
     return result
 
 
-def numbered_regions(im):
-    """Propose first words only for repeated markers with a separate right column."""
+def local_ink(im,threshold):
+    """Estimate foreground under uneven lighting without changing the crop."""
     from PIL import ImageFilter
     import numpy as np
-    w,h=im.size
-    if w<300 or h<w:
-        return []
     gray=im.convert("L")
-    background=gray.filter(ImageFilter.GaussianBlur(w/100))
-    # Local contrast avoids joining rows through shadows at the page edge.
-    ink=np.asarray(background,dtype=np.int16)-np.asarray(gray)>32
+    background=gray.filter(ImageFilter.GaussianBlur(max(2,im.width/100)))
+    return np.asarray(background,dtype=np.int16)-np.asarray(gray)>threshold
+
+
+def margin_regions(im):
+    """Find compact repeated markers and an aligned word column on a cropped list."""
+    w,h=im.size
+    if w<180 or h<w*.55:
+        return []
+    ink=local_ink(im,28)
+    # A phone photo can shift the marker column progressively to the right.
+    # Only retry with a wider search if the compact layout failed.
+    return _margin_column(ink,w//10) or _margin_column(ink,w//5,drifting=True)
+
+
+def _margin_column(ink, width, drifting=False):
+    h,w=ink.shape
+    marks=bands(ink[:,:width].sum(1),1,max(2,w//250))
+    result=[]
+    for top,end in marks:
+        height=end-top
+        if not .045*w<=height<=.17*w:
+            continue
+        mark=bands(ink[top:end,:w//4 if drifting else w//9].sum(0),1,w//100 if drifting else w//60)
+        if not mark or mark[0][1]-mark[0][0]<.4*height:
+            continue
+        if drifting and (mark[0][1]-mark[0][0]>1.75*height or mark[0][0]>=width):
+            return []
+        # Require a distinct writing block after the marker and any prefix.
+        # A stroke reaching through to a second column is unsafe to isolate.
+        runs=bands(ink[top:end].sum(0),1,w//60)
+        name=next(((a,b) for a,b in runs if a>.18*w and b-a>(.1 if drifting else .12)*w),None)
+        if not name:
+            return []
+        a,b=name
+        if a>.45*w or b>.8*w:
+            return []
+        pad=max(2,round(height*.13))
+        y=max(0,top-pad)
+        rh=min(h,end+pad)-y
+        # A suffix can sit just beyond the first word. Preserve the complete
+        # row and offer it for review before a product can be selected.
+        result.append(dict(x=0,y=y,w=w,h=rh,partial_name=True,
+                           word=dict(x=a-pad,y=y,w=b-a+2*pad,h=rh)))
+    if len(result)<4:
+        return []
+    starts=[r["word"]["x"] for r in result]
+    gaps=[v["y"]-u["y"] for u,v in zip(result,result[1:])]
+    if max(starts)-min(starts)>.11*w or min(gaps)<w*.1 or max(gaps)>2*min(gaps):
+        return []
+    return result
+
+
+def edge_list(im):
+    """Recover a repeated dash column clipped by the edge of a phone crop."""
+    w,h=im.size
+    if w<300 or h<.65*w:
+        return []
+    ink=local_ink(im,22)
+    strip=ink[:,:w//12]
+    marks=[]
+    for top,end in bands(strip.sum(1),1,2):
+        runs=bands(strip[top:end].sum(0),1,max(1,w//180))
+        if len(runs)!=1:
+            continue
+        left,right=runs[0]
+        if (.013*w<right-left<.064*w and right-left>=2.25*(end-top)
+                and right<strip.shape[1]):
+            marks.append((left,right,(top+end)//2))
+    if len(marks)<3 or min(x for x,_,_ in marks)>1 or max(x for x,_,_ in marks)>.035*w:
+        return []
+    gaps=[b[2]-a[2] for a,b in zip(marks,marks[1:])]
+    if min(gaps)<.15*w or max(gaps)>2.4*min(gaps):
+        return []
+    rows=[]
+    for _,right,y in marks:
+        top,bottom=max(0,y-round(.084*w)),min(h,y+round(.032*w))
+        start=right+max(2,w//180)
+        runs=bands(ink[top:bottom,start:].sum(0),2,round(.023*w))
+        # A short form prefix may be absent on individual rows. Never
+        # resolve an exact product from this incomplete view of the line.
+        name=next(((a,b) for a,b in runs[:2] if b-a>=.14*w),None)
+        if not name:
+            return []
+        a,b=name
+        if start+a>.29*w or start+b>.65*w or a<.015*w:
+            return []
+        extent=bands(ink[top:bottom,start+a:start+b].sum(1),1,max(2,w//120))
+        if not extent:
+            return []
+        pad=max(2,w//110)
+        lo,hi=min(extent,key=lambda span:abs((span[0]+span[1])/2+top-y))
+        y0=max(0,top+lo-pad)
+        y1=min(h,top+hi+pad)
+        rows.append(dict(x=0,y=min(top,y0),w=w,h=max(bottom,y1)-min(top,y0),partial_name=True,
+                         word=dict(x=start+a-pad,y=y0,w=b-a+2*pad,h=y1-y0)))
+    return rows
+
+
+def numbered_regions(im):
+    """Propose first words only for repeated markers with a separate right column."""
+    w,h=im.size
+    if w<300:
+        return []
+    ink=local_ink(im,32)
     ink[:,:w//60]=False
     ink[:,-w//60:]=False
     result=[]
@@ -216,11 +319,15 @@ def numbered_regions(im):
         runs=bands(ink[top:end].sum(0),max(1,w//512),w//90)
         if len(runs)<3:
             continue
+        # A narrow first digit may leave two separate runs in e.g. 11).
+        if (len(runs)>=4 and runs[1][0]-runs[0][1]<.5*height and
+                runs[1][1]-runs[0][0]<=1.6*height):
+            runs[0][1]=runs.pop(1)[1]
         (x,r),(a,b)=runs[:2]
         if ink[top:end,x:r].any(axis=1).sum()<height*.4:
             continue
-        if not (.02*w<x<.14*w and .3*height<=r-x<=height and
-                .5*height<a-r<2*height and 2*height<b-a<w*.45):
+        if not (.02*w<x<.14*w and .3*height<=r-x<=2.1*height and
+                .5*height<a-r<3.25*height and 2*height<b-a<w*.45):
             continue
         if not any(c>.7*w and c-d>1.8*height for (_,d),(c,_) in zip(runs[1:],runs[2:])):
             continue
@@ -235,8 +342,10 @@ def numbered_regions(im):
         rh=min(h,end+pad)-y
         result.append(dict(x=x-pad,y=y,w=w-x+pad,h=rh,multiple_words=bool(multiple),
                            word=dict(x=a-pad,y=y,w=b-a+2*pad,h=rh)))
-    if len(result)<3 or len(result)>100:
+    if len(result)<3:
         return []
+    # A cropped list can be wider than tall. Require a repeated margin and
+    # name column, allowing room for a second digit in the item number.
     for col in ([row['x'] for row in result],[row['word']['x'] for row in result]):
         if max(col)-min(col)>.035*w:
             return []
@@ -250,6 +359,8 @@ def numbered_regions(im):
         edge=min(result[i+1]["y"] if i+1<len(result) else h,word["y"]+int(4*h0))
         evidence=[]
         for top,end in rows:
+            if top>=edge:
+                break
             if top<word["y"] or end>edge or end-top<.28*h0:
                 continue
             same=top<word["y"]+h0
@@ -274,7 +385,7 @@ def lines(im, *, prefer_list=True):
     h,w=ink.shape
     if not .0004<ink.mean()<.42:
         return []
-    marked=(list_regions(ink) or numbered_regions(im)) if prefer_list else []
+    marked=(list_regions(ink) or numbered_regions(im) or margin_regions(im) or edge_list(im)) if prefer_list else []
     if marked:
         return marked
     result=[]
@@ -282,18 +393,24 @@ def lines(im, *, prefer_list=True):
     if any(end-start>.09*h for start,end in bands_on_page):
         # A large continuous shadow can join separate writing lines.
         # Find local contrast on a separate mask and keep source pixels intact.
-        import numpy as np
-        from PIL import ImageFilter
-        gray=im.convert("L")
-        local=np.asarray(gray.filter(ImageFilter.GaussianBlur(max(2,w/100))),dtype=np.int16)-np.asarray(gray)>30
+        local=local_ink(im,30)
         local[:,:max(1,w//80)]=False
         local[:,-max(1,w//80):]=False
         local[:,local.mean(0)>.62]=False
         local[local.mean(1)>.62,:]=False
         local_bands=bands(local.sum(1),max(3,w//135),max(2,h//350))
         if len(local_bands)>len(bands_on_page) and local.sum()>.0004*w*h:
-            ink=local
-            bands_on_page=local_bands
+            # Only replace a suspected shadow band that actually separates.
+            # Switching the whole page can cut narrow connecting strokes.
+            refined=[]
+            for top,bottom in bands_on_page:
+                parts=[(a,b) for a,b in local_bands if top<=a<b<=bottom]
+                if bottom-top>.09*h and len(parts)>1:
+                    ink[top:bottom]=local[top:bottom]
+                    refined.extend(parts)
+                else:
+                    refined.append((top,bottom))
+            bands_on_page=refined
     for top,bottom in bands_on_page:
         height=bottom-top
         if height<max(5,h//400):
@@ -308,11 +425,28 @@ def lines(im, *, prefer_list=True):
     return result
 
 
+def _footed_one(part):
+    """Require a continuous narrow stem, a left flag and a wide baseline."""
+    h,w=part.shape
+    if not .32*h <= w <= .78*h:
+        return False
+    mid=part[h//3:3*h//4]
+    stem=mid.all(0).nonzero()[0]
+    if not len(stem) or len(stem)>.33*w or mid.any(0).sum()>.42*w:
+        return False
+    if not .28*w<=stem.mean()<=.72*w or not part.any(1).all():
+        return False
+    top=part[:h//3]
+    return (top[:,:w//4].any() and not top[:,3*w//4:].any()
+            and part[-max(1,h//5):].sum(1).max()>=.8*w)
+
+
 def schedule_marks(im):
     """Recognize only clear binary digit/dash patterns as tentative timing marks."""
     if im.width < 2*im.height or im.width > 14*im.height:
         return None
-    ink=ink_mask(im)
+    # A tall numeral in a tight crop can resemble a page rule.
+    ink=source_ink(im)
     spans=bands(ink.sum(0),1,0)
     if len(spans)!=5:
         return None
@@ -333,7 +467,7 @@ def schedule_marks(im):
         if b-t<height*.65:
             return None
         part=ink[t:b,l:r]
-        if r-l<=.28*(b-t) and part.any(1).all():
+        if (r-l<=.28*(b-t) and part.any(1).all()) or _footed_one(part):
             marks.append("1")
         elif .38*(b-t)<=r-l<=1.35*(b-t):
             # A zero needs ink around a clear centre on both axes.

@@ -357,3 +357,19 @@ OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python app.py --model-dir models/e
 Use the same command and a previous verified model directory to roll back
 the model. See [study instructions](docs/study.md) for training,
 resume, artifact checks, and seeded page sampling.
+
+### Review rehearsal
+
+See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. The reader automatically rechecks eligible unresolved single-name crops after the first pass. It compares a padded contrast copy with three-beam decoding and searches the local catalog. The original remains visible. This costs another inference per eligible crop. **Recheck handwriting** is also available on a result that looks wrong. Cancel stops the queue and keeps completed readings.
+
+A second reading from the same checkpoint is correlated evidence. A catalog spelling is only a possibility. A conflict, an unreadable number, a token limit or an unavailable model cannot be repaired by a web search. No image or OCR text is sent to an external search engine. The drawer links to available sources. **Optional review tools** contains manual correction and catalog browsing. Neither is required for rechecking. No product is selected automatically and there is no calibrated identity percentage.
+
+### Reviewing long lists on a CPU
+
+Start the server with the private checkpoint and open the loopback address printed in the terminal. To test a synthetic 12-name page, use the fixture generator once with a new output path.
+
+```bash
+../.venv/bin/python scripts/long_list_fixture.py /tmp/long-reader-test.png
+```
+
+Upload the image and expand **Reader settings**. To defer the extra instruction reads on numbered lists, enable **Read nearby instructions only when I open a result and request them** before analyzing. The default still processes detected instruction strips automatically. Deferred instructions are marked as unread. Open a result and choose **Read nearby instructions** to process the strips for just that item. Check every association against the original page. A missed line or an unprocessed strip cannot establish that instructions were absent. The setting has no effect when the detector cannot isolate a separate instruction strip.

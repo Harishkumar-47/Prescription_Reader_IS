@@ -1,12 +1,44 @@
 import json
+import sys
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
 import pytest
 
 from app import Application
 from prescription.artifacts import checkpoint_ready, prepare_model
+from prescription.recognizer import Recognizer
+
+
+def test_preload_reuses_the_same_checkpoint(tmp_path, monkeypatch):
+    (tmp_path/"model.safetensors").write_bytes(b"checkpoint fixture")
+    reader = Recognizer(tmp_path)
+    model = Mock()
+    model.to.return_value = model
+    model.eval.return_value = model
+    processor = object()
+
+    def load_processor(*args, **kwargs):
+        assert reader.loading
+        return processor
+
+    load = Mock(side_effect=load_processor)
+    weights = Mock(return_value=model)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
+        device=str, cuda=SimpleNamespace(is_available=lambda: False)))
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
+        TrOCRProcessor=SimpleNamespace(from_pretrained=load),
+        VisionEncoderDecoderModel=SimpleNamespace(from_pretrained=weights)))
+
+    reader.load()
+    reader.load()
+
+    assert reader.model is model and reader.processor is processor and reader.digest
+    assert not reader.loading
+    load.assert_called_once()
+    weights.assert_called_once()
 
 
 def bundle(tmp_path, prefix="model", sharded=False, **extra):

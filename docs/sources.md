@@ -84,3 +84,51 @@ The bundled snapshot has 93 legacy rows, 17 with use statements. The
 structured seed has 10 products, 9 with clinical statements and zero price
 observations. These counts describe bundled resources. There is no measured
 Indian population coverage denominator in this workspace.
+
+### Azithromycin ingredient guidance
+
+For the existing Indian Azee 500 mg tablet identity, the UK NHS [overview](https://www.nhs.uk/medicines/azithromycin/about-azithromycin/) and [side effects](https://www.nhs.uk/medicines/azithromycin/side-effects-of-azithromycin/) were reviewed by the publisher on 30 January 2026 and consulted on 23 December 2026. The local summaries apply only to the recorded single ingredient and strength. Each field retains its source. They establish neither Indian approval nor patient-specific use. The catalog contains no current verified price for this pack.
+
+The Alatrol name record links to [NHS cetirizine guidance](https://www.nhs.uk/medicines/cetirizine/), consulted on 23 December 2026. This is UK ingredient information. It cannot establish a particular strength, brand variant, price or Indian indication.
+
+### Practice sheet references reviewed 23 December 2026
+
+The local CSV stores factual summaries and original links. No upload goes to the reference sites. These references describe ingredients or named products from the stated market. They cannot identify an Indian pack or supply a price.
+
+* [Beximco therapeutic index](https://beximco-pharma.com/cdn/bpl/publications/pdf/bexinfo_Therapeutic_Index.pdf#page=63) for Azithrocin, including gastrointestinal effects.
+* [Eskayef](https://skfbd.com/product/esoral-1) for the Esoral ingredient, with [NHS esomeprazole](https://www.nhs.uk/medicines/esomeprazole/) for general guidance and adverse effects.
+* [Square](https://www.squarepharma.com.bd/product-details.php?pid=33) for Fexo and its indications, with [NHS fexofenadine](https://www.nhs.uk/medicines/fexofenadine/) for side effects.
+* [NHS baclofen](https://www.nhs.uk/medicines/baclofen/) and [NHS adult paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) for ingredient-level information. The existing Ace, Aceta and Napa mappings do not establish a particular variant.
+
+Short names remain blocked from automatic identification. The reviewer may explicitly browse the exact spelling. A brand spelling beside a malformed number cannot establish the missing strength.
+
+### Long-list development review
+
+The new Metformin, Atorvastatin, Levothyroxine, Amoxicillin, Losartan and Cetirizine entries and the expanded Folic Acid entry link to the corresponding NHS ingredient pages. These are general UK summaries, checked on 23 December 2026, with no patient advice, product confirmation or Indian price. [Beximco](https://beximco-pharma.com/cdn/bpl/product/pdf/relentus.pdf) identifies the Bangladesh brand Relentus. The associated information also draws on [MedlinePlus](https://medlineplus.gov/druginfo/meds/a601121.html). A reading from an unlabelled development crop prompted that lookup. It is not a verified label.
+
+### Comparison with public OCR projects
+
+Reviewed the following project documentation. No third-party code, models, datasets or hosted inference were installed or imported. These are architectural comparisons. No scores are comparable to independent prescription item accuracy on our inputs.
+
+| Repository | What its evidence covers | Decision |
+|---|---|---|
+| [PrescriptionOCR_TrOCR](https://github.com/DaZaiOsamu007/PrescriptionOCR_TrOCR) | PaddleOCR detection and RxHandBD TrOCR. The listed CER and exact match figures are targets. | Keep layout separate from transcription and avoid transmitting prescriptions to the described hosted extractor. No reuse license verified. |
+| [doctors-prescription](https://github.com/sanketnaik99/doctors-prescription) | The reported validation score concerns an EMNIST character CNN. | Keep connected handwriting intact. Review local contrast and segmentation independently. No reuse license verified. |
+| [SimpleHTR](https://github.com/githubharald/SimpleHTR) | MIT code, IAM word and line recognition with sequence decoding. | Match crop granularity to recognition training. The IAM validation figures cannot establish drug identity. |
+| [docTR](https://github.com/mindee/doctr) | Apache 2.0 code, document detection and recognition architectures. | Investigate detection separately if the lightweight layout fallback misses a list. No extra detector enabled here. |
+| [EasyOCR](https://github.com/JaidedAI/EasyOCR) | Apache 2.0 code, CRAFT and CRNN. | General text detection does not supply medicine-to-instruction links. |
+| [Microsoft TrOCR](https://github.com/microsoft/unilm/tree/master/trocr) | IAM checkpoints and text recognition evaluation. The repository refers to its root license and component-specific terms. | Retain the maintainer's private checkpoint. Public pretrained weights do not reproduce it. |
+
+Two additional Bangladesh references were checked after the unlabelled development run. [Opsonin Renova](https://www.opsonin-pharma.com/uploads/pdf/pdf_1613639592.pdf) and [NHS paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) support the ingredient note. [ACI Cartilex](https://www.aci-bd.com/Brand/Cartilex.pdf) describes a combination for the plain brand. Do not transfer it to [Cartilex Plus](https://www.aci-bd.com/Brand/Cartilex%20Plus.pdf). Neither a confirmed product nor an Indian price follows from a name alone.
+
+### External line-reader comparison, 24 December 2026
+
+The [khedim model card](https://huggingface.co/khedim/Medical-Prescription-OCR)
+describes a 61.6M-parameter TrOCR-small trained on entire line crops
+(20,250 train, 2,526 validation, 2,517 test). It reports a line CER of
+0.0184 with four final evaluation beams. Its full-prescription word metric
+does not measure missed detections or exact medicine identities. The card
+does not establish independent Indian writers, coverage of difficult
+handwriting, or the equivalence of the line data to our phone photographs.
+File access requests contact sharing. No terms were accepted, files obtained,
+rights assumed or weights deployed. See the local comparison in submission.md.

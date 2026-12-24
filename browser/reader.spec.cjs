@@ -33,19 +33,24 @@ test('real local OCR through application',async({page})=>{
     await page.locator('#files').setInputFiles(fixture.image);
     await expect(page.locator('#message')).toContainText('orientation');
     const responses=[];
-    const collect=response=>{if(response.url().endsWith('/api/read'))responses.push(response.json())};
+    const collect=response=>{
+      // Context jobs run after all name reads. Collect completed name reads only.
+      if(response.status()===200 && response.url().endsWith('/api/reading-status')){
+        responses.push(response.json().then(body=>Object.hasOwn(body,'raw_text') ? body : null));
+      }
+    };
     page.on('response',collect);
     await page.locator('#analyze').click();
     await expect(page.locator('#message')).toContainText('Review each',{timeout:620000});
     page.off('response',collect);
-    const readings=await Promise.all(responses);
+    const readings=(await Promise.all(responses)).filter(Boolean);
     expect(readings).toHaveLength(fixture.items.length);
     expect(readings.length).toBeGreaterThan(0);
     await expect(page.locator('.card')).toHaveCount(readings.length);
     for(const [i,result] of readings.entries()){
       const {raw_text,candidate,fields,status,product_id}=fixture.items[i];
       expect(result).toMatchObject({raw_text,candidate,fields,status});
-      expect(result.product?.id??null).toBe(product_id);
+      expect(result.product?.identity?.id??null).toBe(product_id);
       expect(result.versions.models.primary).toMatchObject({sha256:manifest.sha256,state:'loaded'});
       await expect(page.locator(`[data-region="${i}"]`)).toContainText(status);
     }
@@ -54,6 +59,36 @@ test('real local OCR through application',async({page})=>{
 
 test.describe('deterministic browser checks',()=>{
   test.skip(real,'Run without REAL_MODEL');
+
+  test('bundled handwriting sample opens in the preview', async ({page})=>{
+    await page.goto('/');
+    await page.locator('#sample').click();
+    await expect(page.locator('#workspace')).toBeVisible();
+    await expect(page.locator('#message')).toContainText('Check page orientation');
+  });
+  test('selected list submits only the crop and keeps page coordinates',async({page})=>{
+    let preview;
+    await page.route('**/api/locate',route=>{
+      preview=route.request().postDataJSON().image;
+      return route.fulfill({json:{mode:'line proposals',regions:[{x:5,y:7,w:35,h:12}]}});
+    });
+    await page.route('**/api/read',route=>route.fulfill({json:{
+      status:'catalog match unavailable',raw_text:'',fields:{}
+    }}));
+    await page.goto('/');
+    await page.locator('#files').setInputFiles(upload);
+    await page.locator('#manual').click();
+    for(const [i,value] of [20,30,80,70].entries())await page.locator('#coords input').nth(i).fill(String(value));
+    await page.locator('#scanSelection').click();
+    await expect(page.locator('[data-item-id="1-0-25-37-35-12"]')).toBeVisible();
+    const dimensions=await page.evaluate(async data=>{
+      const image=new Image();
+      image.src='data:image/jpeg;base64,'+data;
+      await image.decode();
+      return [image.width,image.height];
+    },preview);
+    expect(dimensions).toEqual([80,70]);
+  });
   test('real page parsing, mock OCR responses only',async({page},testInfo)=>{
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/api/read',r=>r.fulfill({json:{status:'candidate identified',candidate:'Example',raw_text:'Example',fields:{form:['tablet']},
@@ -65,10 +100,10 @@ test.describe('deterministic browser checks',()=>{
     await page.locator('#analyze').click();
     await expect(page.locator('#message')).toContainText('Review each');
     const card=page.locator('.card').first();
-    await expect(card).toContainText('Fixture summary');
+    await expect(card).not.toContainText('Fixture summary');
     await card.click();await expect(page.locator('dialog')).toBeVisible();
-    await expect(page.locator('dialog')).toContainText('MRP · ₹12 / 10 tablets');
-    await expect(page.locator('#facts a').first()).toHaveAttribute('href','https://example.org');
+    await expect(page.locator('dialog')).not.toContainText('MRP · ₹12 / 10 tablets');
+    await expect(page.locator('dialog')).toContainText('Current price unavailable');
     await page.locator('#back').click();await expect(card).toBeFocused();
     await card.click();await page.getByText('Recrop and retry').click();
     await page.locator('#read').click();await expect(page.locator('#message')).toContainText('new reading');
@@ -90,7 +125,7 @@ test.describe('deterministic browser checks',()=>{
     const buffer=execFileSync('.venv/bin/python',['-c','from PIL import Image;import sys,io;b=io.BytesIO();i=Image.new("RGB",(100,160),"white");i.save(b,"PDF",save_all=True,append_images=[i]);sys.stdout.buffer.write(b.getvalue())']);
     await page.locator('#files').setInputFiles({name:'blank.pdf',mimeType:'application/pdf',buffer});
     await page.locator('#next').click();await expect(page.locator('#page')).toHaveText('Page 2 of 2');
-    await page.locator('#analyze').click();await expect(page.locator('#message')).toContainText('No lines');
+    await page.locator('#analyze').click();await expect(page.locator('#message')).toContainText('Select a tighter area');
     for(const type of ['paste','drop']){
       await page.evaluate(({type,data})=>{
         const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'sample.jpg',{type:'image/jpeg'}));
@@ -177,14 +212,18 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   const card=page.locator('.card').first();
   await card.click();
   const correct=async text=>{
+    await page.locator(".optional-tools summary").click();
     await page.locator('input[list=options]').fill(text);
     await page.getByRole('button',{name:'Confirm my correction'}).click();
   };
   await correct('Dolo 650 tablet');
-  const option=page.getByRole('button',{name:/Dolo 650 mg tablet/});
+  const option=page.locator('#facts').getByRole('button',{name:/Dolo 650 mg tablet/});
   await expect(option).toBeVisible();
   await expect(card).not.toContainText('manufacturer lists');
   await option.click();
+  await expect(page.locator('#facts')).toContainText('manufacturer lists');
+  await expect(page.locator('#facts')).toContainText('severe allergic reactions');
+  await page.locator('#back').click();
   await expect(card).toContainText('Your choice');
   await expect(card).toContainText('Dalo Bio');
   await expect(card).toContainText('manufacturer lists');
@@ -223,4 +262,61 @@ test('mocked name and context remain distinct from manual timing review',async({
   await expect(page.locator('#detail')).toContainText('morning 1');
   await expect(page.locator('#detail')).toContainText('Amodipine');
   await expect(page.locator('#detail')).toContainText('spelling unconfirmed');
+});
+
+test('real single crop and confirmed variant on desktop and mobile',async({page})=>{
+  test.skip(!real||!process.env.REAL_CROP,'Requires a local independently labeled REAL_CROP manifest');
+  const label=JSON.parse(fs.readFileSync(process.env.REAL_CROP));
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(label.image);
+  await expect(page.locator('#single')).toBeVisible();
+  const start=Date.now();
+  const result=page.waitForResponse(r=>r.url().endsWith('/api/reading-status')&&r.status()===200,{timeout:620000});
+  await page.locator('#single').click();
+  const row=await (await result).json();
+  await expect(page.locator('#message')).toContainText('new reading');
+  const card=page.locator('.card').first();
+  await expect(card).toContainText(row.raw_text);
+  console.log('First result (ms)',Date.now()-start);
+  expect(row.versions.models.primary.sha256).toBe(label.sha256);
+  expect(row.raw_text.toLowerCase()).toBe(label.raw_text.toLowerCase());
+  expect(row).toMatchObject({candidate:label.candidate,status:label.status,fields:label.fields});
+  const id=row.options.find(o=>o.id===label.product_id);
+  expect(id).toBeDefined();
+  await card.click();
+  const product=page.waitForResponse(r=>r.url().endsWith('/api/product'));
+  await page.getByRole('button',{exact:true,name:[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(' ')}).click();
+  expect((await (await product).json()).product.identity.id).toBe(label.product_id);
+  await expect(page.locator('#facts')).toContainText(label.use_fragment);
+  await expect(page.locator('#facts')).toContainText(label.effect_fragment);
+  await page.locator('#back').click();
+  await expect(card).toBeFocused();
+  await page.setViewportSize({width:360,height:760});
+  await page.locator('#viewResults').click();
+  await card.click();
+  await expect(page.locator('#detail')).toContainText(label.effect_fragment);
+  expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test('automated contrast reading shows reference without requesting the name',async({page})=>{
+  test.skip(real,'Mocked OCR only');
+  await page.route('**/api/read',route=>{
+    const {alternatives}=route.request().postDataJSON();
+    const versions={catalog:'fixture',models:{primary:{folder:'fixture',sha256:'same',state:'loaded'}}};
+    return route.fulfill({json:{versions,fields:{},raw_text:'Ace',reason:'short name ambiguous',
+      status:'needs review',candidates:alternatives?[{name:'Azee',evidence:'Azee',method:'beam'}]:[]}});
+  });
+  await page.goto('/');
+  await page.locator('#files').setInputFiles(upload);
+  await page.locator('#single').click();
+  await expect(page.locator('#message')).toContainText('new reading');
+  await page.locator('.card').click();
+  await expect(page.locator('input[list=options]')).toBeHidden();
+  await expect(page.locator('#facts')).toContainText('This may read Azee');
+  await expect(page.locator('#facts')).toContainText('Contrast copy · Ace');
+  await page.getByRole('button',{name:'View reference · Azee'}).click();
+  await expect(page.locator('#title')).toContainText('Review Azee');
+  await expect(page.locator('input[list=options]')).toHaveValue('');
+  await expect(page.locator('.card')).toContainText('Original · Ace');
+  await expect(page.locator('.card')).not.toContainText('Your choice');
 });

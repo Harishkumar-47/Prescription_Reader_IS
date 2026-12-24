@@ -19,6 +19,7 @@ from prescription.matching import MATCH_THRESHOLD, MedicineMatcher
 from prescription.pipeline import PrescriptionPipeline
 from prescription.reference import load_reference
 from prescription.recognizer import Recognizer, missing_dependencies
+from prescription.reading_jobs import ReadingJobs
 from prescription.store import Store
 
 ROOT = Path(__file__).resolve().parent
@@ -93,6 +94,26 @@ class Application:
 
 
 def make_handler(application):
+    jobs = ReadingJobs()
+
+    def dispatch(path, payload, token):
+        try:
+            return 200, application.workspace.dispatch(path, payload, token)
+        except PermissionError as exc:
+            return 403, {"error": str(exc)}
+        except (KeyError, TypeError, OverflowError):
+            return 400, {"error": "Invalid fields."}
+        except ValueError as exc:
+            return 400, {"error": str(exc) or "Invalid request."}
+        except LookupError:
+            return 404, {"error": "Endpoint not found."}
+        except RuntimeError as exc:
+            return 503, {"error": str(exc)}
+        except Exception as exc:
+            # Exception messages can contain request data. Log only the type.
+            print(f"Request failed: {type(exc).__name__}", flush=True)
+            return 500, {"error": "Recognition failed. Check the terminal and try another crop."}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
@@ -108,8 +129,12 @@ def make_handler(application):
             if hasattr(self,"session"):
                 age=28800 if self.session else 0
                 self.send_header("Set-Cookie",f"rx_session={self.session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}")
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                # A cancelled request or closed tab can leave before OCR returns.
+                self.close_connection = True
 
         def json_response(self, status, data):
             self.respond(status, json.dumps(data).encode())
@@ -139,28 +164,36 @@ def make_handler(application):
                 if not 0 < length <= 12_000_000:
                     return self.json_response(413, {"error": "Upload an image smaller than 8 MB."})
                 payload = json.loads(self.rfile.read(length))
-                cookies = SimpleCookie(self.headers.get("Cookie",""))
-                token=cookies["rx_session"].value if "rx_session" in cookies else ""
-                result = application.workspace.dispatch(urlsplit(self.path).path,payload,token)
-                if "cookie" in result:
-                    self.session=result.pop("cookie")
-                    result["ok"]=True
-                self.json_response(200, result)
-            except PermissionError as exc:
-                self.json_response(403, {"error":str(exc)})
-            except (KeyError,TypeError,OverflowError):
-                self.json_response(400, {"error":"Invalid fields."})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+                return
             except ValueError:
-                import sys
-                message = str(sys.exception())
-                self.json_response(400, {"error": message or "Invalid request."})
-            except LookupError:
-                self.json_response(404, {"error": "Endpoint not found."})
-            except RuntimeError as exc:
-                self.json_response(503, {"error": str(exc)})
-            except Exception:
-                pass
-                self.json_response(500, {"error": "Recognition failed. Check the terminal for details and try another crop."})
+                return self.json_response(400, {"error": "Invalid request."})
+            if not isinstance(payload, dict):
+                return self.json_response(400, {"error": "Expected an object."})
+            path = urlsplit(self.path).path
+            if path == "/api/reading-status":
+                try:
+                    status, result = jobs.status(payload.get("ticket"))
+                    if status == 202:
+                        readers = (application.recognizer, application.pipeline.verifier)
+                        result["model_loading"] = any(getattr(reader, "loading", False) for reader in readers)
+                    return self.json_response(status, result)
+                except ValueError as exc:
+                    return self.json_response(400, {"error": str(exc)})
+            if path in ("/api/read", "/api/context") and self.headers.get("X-Reading-Mode") == "background":
+                try:
+                    ticket = jobs.submit(dispatch, path, payload, "")
+                except RuntimeError as exc:
+                    return self.json_response(503, {"error": str(exc)})
+                return self.json_response(202, {"ticket": ticket})
+            cookies = SimpleCookie(self.headers.get("Cookie", ""))
+            token = cookies["rx_session"].value if "rx_session" in cookies else ""
+            status, result = dispatch(path, payload, token)
+            if "cookie" in result:
+                self.session = result.pop("cookie")
+                result["ok"] = True
+            self.json_response(status, result)
 
     return Handler
 
@@ -191,12 +224,24 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--model-dir", type=Path, help="Use a separately installed local candidate checkpoint")
     parser.add_argument("--verify-model-dir", type=Path, help="Require agreement with a second local OCR checkpoint")
+    parser.add_argument("--preload-model", action="store_true", help="Start loading the primary checkpoint when the server starts")
     args = parser.parse_args()
     application = Application(model_dir=args.model_dir, verify_model_dir=args.verify_model_dir)
     server = LocalServer(("127.0.0.1", args.port), make_handler(application))
     print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
     if missing_dependencies():
         print("Interface available. Install requirements.txt to enable recognition.", flush=True)
+    elif args.preload_model and application.model_available:
+        def preload():
+            print("Loading the primary OCR checkpoint in the background…", flush=True)
+            try:
+                application.recognizer.load()
+            except Exception as exc:
+                print(f"Checkpoint preload failed ({type(exc).__name__}). The next read can retry.", flush=True)
+            else:
+                print("Primary OCR checkpoint ready.", flush=True)
+
+        threading.Thread(target=preload, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

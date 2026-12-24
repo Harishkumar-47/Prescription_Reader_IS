@@ -14,14 +14,42 @@ function field(parent,title,type="text",value=""){
   const f=el(el(parent,"label",title),"input"); f.type=type; f.value=value; return f;
 }
 async function api(path,payload,signal){
-  const options={signal:signal?AbortSignal.any([signal,AbortSignal.timeout(600000)]):AbortSignal.timeout(30000)};
-  if(payload) Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const r=await fetch(path,options);
-  if(r.status===404&&["/api/correction","/api/product"].includes(path))
-    throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
-  const result=await r.json();
-  if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
-  return result;
+  const background=path==="/api/read"||path==="/api/context";
+  const started=Date.now(), activity=$("message").textContent;
+  const limit=AbortSignal.timeout(background?900000:signal?600000:30000);
+  const deadline=signal?AbortSignal.any([signal,limit]):limit;
+  let route=path,body=payload,pollFailures=0;
+  for(;;){
+    if(route!==path)await new Promise(resolve=>setTimeout(resolve,750));
+    signal?.throwIfAborted();
+    if(limit.aborted)throw Error("The reading is taking too long to return.");
+    const headers={"Content-Type":"application/json"};
+    if(background&&route===path)headers["X-Reading-Mode"]="background";
+    const options={signal:route!==path?AbortSignal.any([deadline,AbortSignal.timeout(30000)]):deadline};
+    if(body) Object.assign(options,{method:"POST",headers,body:JSON.stringify(body)});
+    let r,result;
+    try{
+      r=await fetch(route,options);
+      if(r.status===404&&["/api/correction","/api/product"].includes(path))
+        throw Error("Catalog lookup missing. Restart the Python server and reload this page.");
+      result=await r.json();
+    }catch(e){
+      signal?.throwIfAborted();
+      if(route!==path&&!limit.aborted&&(options.signal.aborted||e.name==="TypeError")&&++pollFailures<=2)continue;
+      if(options.signal.aborted)throw Error("The reader did not respond in time.");
+      if(e.name==="TypeError")throw Error("The connection to the local reader was interrupted. Check that the Python server is still running.");
+      throw e;
+    }
+    if(!r.ok) throw Error(result.error||"Request failed. Please retry.");
+    if(!background||r.status!==202)return result;
+    signal?.throwIfAborted();
+    const elapsed=Math.floor((Date.now()-started)/1000);
+    if(result.model_loading)msg("Loading the handwriting model · "+elapsed+" s");
+    else if(elapsed>=2)msg((activity||"Reading handwriting")+" · "+elapsed+" s");
+    pollFailures=0;
+    route="/api/reading-status";
+    body={ticket:result.ticket};
+  }
 }
 const account=(name,data={})=>api("/api/account/"+name,data);
 const canvas=$("paper"),ctx=canvas.getContext("2d");
@@ -55,11 +83,22 @@ function preview(parent,row){
 let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
+let scanning,previewRow;
 function busy(flag){
-  for(const id of ["analyze","manual","rotate","read","clear","save","prev","next"]) $(id).disabled=flag;
-  $("analyze").disabled=$("read").disabled=flag||unavailable;
+  for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
+  $("single").disabled=$("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
+  if(!flag){
+    scanning=null;
+    const row=previewRow;
+    previewRow=null;
+    if(row&&$("detail").open){
+      const n=reviewGroups(items).findIndex(group=>group.item===row);
+      if(n<0)$("detail").close();
+      else details(row,n);
+    }
+  }
 }
 function stop(){
   job?.abort(); job=null;busy(false);msg("Cancelled. Completed readings are retained.");
@@ -75,11 +114,18 @@ function cropPayload(canvas){
   const png=canvas.toDataURL("image/png").split(",")[1];
   return png.length<=11184810?png:jpeg(canvas);
 }
-function scaleBox(box,sx,sy){
+function scaleBox(box,sx,sy,offset={x:0,y:0}){
   const x=Math.round(box.x*sx),y=Math.round(box.y*sy);
-  return {...box,x,y,w:Math.round((box.x+box.w)*sx)-x,h:Math.round((box.y+box.h)*sy)-y,
-    ...(box.word?{word:scaleBox(box.word,sx,sy)}:{}),
-    ...(box.context?{context:box.context.map(region=>scaleBox(region,sx,sy))}:{})};
+  return {...box,x:x+offset.x,y:y+offset.y,w:Math.round((box.x+box.w)*sx)-x,h:Math.round((box.y+box.h)*sy)-y,
+    ...(box.word?{word:scaleBox(box.word,sx,sy,offset)}:{}),
+    ...(box.context?{context:box.context.map(region=>scaleBox(region,sx,sy,offset))}:{})};
+}
+function cropCanvas(source,{x,y,w,h}){
+  if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>source.width||y+h>source.height)
+    throw Error("Keep the crop within the page.");
+  const cut=document.createElement("canvas");cut.width=w;cut.height=h;
+  cut.getContext("2d").drawImage(source,x,y,w,h,0,0,w,h);
+  return cut;
 }
 function pagePreview(source){
   const factor=Math.min(1,1800/Math.max(source.width,source.height));
@@ -92,7 +138,7 @@ function pagePreview(source){
 async function load(files){
   return work(async signal=>{
     showMobileView("preview");reviewToggled=false;
-    revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
     $("files").value=$("camera").value="";
@@ -110,7 +156,7 @@ async function load(files){
         const im=new Image();im.src="data:image/jpeg;base64,"+page.image;await im.decode();
         // Image files remain transient. Use the browser's EXIF-oriented source
         // only when its dimensions agree with the server's validated image.
-        if(typeof createImageBitmap==="function" && !file.name.toLowerCase().endsWith(".pdf")){
+        if(typeof createImageBitmap==="function" && !(file.name||"").toLowerCase().endsWith(".pdf")){
           try{
             const bitmap=await createImageBitmap(file,{imageOrientation:"from-image"});
             if(bitmap.width===page.source_width&&bitmap.height===page.source_height){
@@ -157,6 +203,10 @@ function observations(row){
   const nearby=row.nearby_generic?["Nearby ingredient · "+row.nearby_generic+" · check association"]:[];
   if(row.unresolved_strength)nearby.push("Strength unclear");
   return [...nearby,...Object.entries(labels).filter(([k])=>fields[k]?.length).map(([k,v])=>v+" · "+fields[k].join(", ")),timing(row)].filter(Boolean);
+}
+function observedForms(row){
+  const forms=(row.field_spans||[]).filter(span=>span.field==="form").map(span=>span.value);
+  return forms.length?forms:row.fields?.form||[];
 }
 function timing(row){
   const readings=row.correctedFrequency??row.fields?.frequency??[];
@@ -258,6 +308,18 @@ function point(e){
   const r=canvas.getBoundingClientRect();
   return [Math.round((e.clientX-r.left)*canvas.width/r.width),Math.round((e.clientY-r.top)*canvas.height/r.height)];
 }
+canvas.onclick=e=>{
+  if(job||selection)return;
+  const [x,y]=point(e);
+  const groups=reviewGroups(items);
+  const n=groups.findIndex(({item:r})=>r.page===index+1&&x>=r.box.x&&x<=r.box.x+r.box.w&&y>=r.box.y&&y<=r.box.y+r.box.h);
+  if(n>=0){
+    const row=groups[n].item;
+    if(secondaryRole(row))$("secondaryArea").open=true;
+    else if(!medicineEvidence(row))$("unmatched").hidden=false;
+    details(row,n);
+  }
+};
 canvas.onpointerdown=e=>{
   if(job||(!selection&&e.pointerType==="touch"))return;
   canvas.setPointerCapture(e.pointerId);anchor=point(e);
@@ -265,6 +327,7 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
   if(!anchor||job)return;
   const [x,y]=point(e),[a,b]=anchor;
+  if(Math.abs(x-a)<4||Math.abs(y-b)<4)return;
   select({x:Math.min(x,a),y:Math.min(y,b),w:Math.abs(a-x),h:Math.abs(b-y)});
 };
 canvas.onpointercancel=canvas.onpointerup=()=>anchor=null;
@@ -285,16 +348,20 @@ async function readContext(item,signal){
 }
 async function read(i,box,source,signal){
   const {c,words,rotation}=pages[i],{x,y,w,h}=box.word||box;
-  if(![x,y,w,h].every(Number.isInteger)||w<4||h<4||x<0||y<0||x+w>c.width||y+h>c.height)throw Error("Keep the crop within the page.");
-  const cut=document.createElement("canvas");cut.width=w;cut.height=h;
-  cut.getContext("2d").drawImage(c,x,y,w,h,0,0,w,h);
+  const cut=cropCanvas(c,box.word||box);
   const pdf=words.filter(([a,b,r,d])=>a*c.width>=x&&r*c.width<=x+w&&b*c.height>=y&&d*c.height<=y+h).map(v=>v[4]).join(" ");
-  const result=await api("/api/read",{image:cropPayload(cut),pdf,alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
+  const result=await api("/api/read",{image:cropPayload(cut),pdf,single_entry:source==="manual",alternatives:$("readAlternatives").checked===true,name_only:(!!box.word&&!box.multiple_words)||(source==="manual"&&$("nameOnly").checked)},signal);
   signal.throwIfAborted();
   if(result.versions?.models)readiness(result.versions.models);
-  return {...result,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
+  // OCR can propose an exact variant. Only a reviewer can select it.
+  if(result.product)result.product=null;
+  return {...result,alternativesEnabled:$("readAlternatives").checked===true,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
     page_id:"page-"+(i+1),page:i+1,dimensions:[c.width,c.height],rotation,box,source};
 }
+$("single").onclick=()=>{
+  $("manual").onclick();
+  return $("read").onclick();
+};
 $("read").onclick=()=>work(async signal=>{
   msg("Reading selection…");const item=await read(index,selection,"manual",signal);
   item.item_id=editing?.item_id||item.item_id;
@@ -311,24 +378,41 @@ $("read").onclick=()=>work(async signal=>{
   excluded=excluded.filter(r=>r.page!==item.page||!overlaps(r.box,item.box));
   items.push(item);
   if(!medicineEvidence(item))$("unmatched").hidden=false;
-  active=item;show(index);cards();msg("Check the new reading.");
+  active=item;show(index);cards();
+  if(needsRetry(item)){
+    scanning=signal;
+    await retryUncertain([item],signal);
+  }
+  msg(item.reason==="insufficient image detail"?"Unclear crop. Select a line with visible handwriting.":"Check the new reading.");
 });
-$("analyze").onclick=()=>work(async signal=>{
-  let errors=0,last="",count=0;const warnings=new Set();
+$("analyze").onclick=()=>analyze();
+$("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
+function unchanged(row,layout,regions,page){
+  if(row.error||!layout.catalog||row.versions?.catalog!==layout.catalog||
+     row.rotation!==page.rotation||row.source!==layout.mode||
+     row.alternativesEnabled!==($("readAlternatives").checked===true))return false;
+  const models=Object.entries(layout.models||{});
+  return models.length>0&&models.every(([k,m])=>m.sha256&&m.sha256===row.versions.models?.[k]?.sha256)&&
+    regions.some(box=>JSON.stringify(box)===JSON.stringify(row.box));
+}
+function analyze(scope=null){return work(async signal=>{
+  scanning=signal;
+  let errors=0,last="",count=0;const warnings=new Set(scope?["Reviewed the selected area only."]:[]);
   active=null;cards();
   const allLines=$("allLines").checked;
-  for(let i=0;i<pages.length;i++){
+  for(const i of scope?[scope.page]:pages.keys()){
     show(i);msg("Finding lines on page "+(i+1)+"…");
     try{
-      const source=pages[i].c,preview=pagePreview(source);
+      const page=pages[i].c,source=scope?cropCanvas(page,scope.box):page,preview=pagePreview(source);
       const layout=await api("/api/locate",{image:jpeg(preview),all_lines:allLines},signal);
       const {mode,truncated,quality=[]}=layout;
-      const regions=layout.regions.map(box=>scaleBox(box,source.width/preview.width,source.height/preview.height));
+      const regions=layout.regions.map(box=>scaleBox(box,source.width/preview.width,source.height/preview.height,scope?.box));
       signal.throwIfAborted();
       // Replace one page only after locating it successfully. A busy reader must not erase earlier pages.
       if(truncated)warnings.add("Page "+(i+1)+" truncated. Add missed regions manually.");
       for(const hint of quality)warnings.add(hint);
-      if(regions.length)items=items.filter(a=>a.page!==i+1||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
+      if(regions.length)items=items.filter(a=>a.page!==i+1||(scope&&!overlaps(a.box,scope.box))||
+        unchanged(a,layout,regions,pages[i])||a.source==="manual"||a.separate||a.correction||a.selection||a.user_instruction);
       for(const [n,box] of regions.entries()){
         if([...items,...excluded].some(r=>r.page===i+1&&(sameEntry(r.box,box)||sameEntry(r.originalBox,box))))continue;
         msg("Reading page "+(i+1)+" · region "+(n+1)+" of "+regions.length);
@@ -338,14 +422,21 @@ $("analyze").onclick=()=>work(async signal=>{
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  const nearby=items.filter(row=>row.box?.context?.length&&!row.context_readings&&!row.error);
-  for(const [i,row] of nearby.entries()){
+  const pending=items.filter(row=>needsRetry(row)&&
+    (!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box))));
+  await retryUncertain(pending,signal);
+  const nearby=items.filter(row=>(!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box)))&&
+    row.box?.context?.length&&!row.context_readings&&!row.error);
+  if(nearby.length&&$("deferContext").checked){
+    warnings.add("Nearby instructions not read. Open a result to read them.");
+  }else for(const [i,row] of nearby.entries()){
     msg("Checking strengths and directions · item "+(i+1)+" of "+nearby.length);
     try{await readContext(row,signal);cards()}
     catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
-  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":count?"Review each line. Add missed regions manually.":"No lines found. Try a clearer image or add a region."].join(" "));
-});
+  msg([...warnings,errors?"Partial result. "+last+" Retry or add a region.":(count||items.length)?"Review each line. Add missed regions manually.":
+    "Select a tighter area around the medicine list, or read one name."].join(" "));
+})}
 function composition(row){
   const id=row.product?.identity;
   return id?Object.entries(id.composition).map(([k,v])=>k+" "+v).join(" + "):row.information?.generic_name;
@@ -374,14 +465,38 @@ function saveable({item}){
   return medicineEvidence(item) || !!item.correction;
 }
 function spellingPreview(row){
-  return !row.correction && !row.candidate && row.suggestion && row.suggestion_info && row.spelling_edits?.length;
+  return !row.correction && !row.candidate && row.suggestion && row.spelling_edits?.length;
 }
 function relatedLabel(row){
   const related=row.related_reference;
-  const example=related?.example?.identity;
-  return related?"Possible catalog match · "+[related.name,example?.strength].filter(Boolean).join(" "):"";
+  return related?"Possible catalog match · "+related.name:"";
+}
+function secondaryRole(row){
+  if(row.kind==="schedule")return "Timing";
+  if(row.selection||row.correction||row.separate||row.source==="manual")return "";
+  if(row.source!=="line proposals")return "";
+  const text=(row.raw_text||"").trim();
+  if(/^(?:clinic|hospital|health centre|medical centre|dr[.]|doctor|patient|age|address|date|signature|phone|tel|fax|email|www[.])(?:[ :]|$)/i.test(text)||
+     /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text))return "Possible page information";
+  if(/^(?:after food|before food|empty stomach|twice weekly|daily|for \d+ (?:days?|weeks?|months?))$/i.test(text))return "Possible instructions";
+  return "";
+}
+function retryReference(row){
+  if(row.correction||row.selection||row.product||row.candidate||row.suggestion||
+     row.options?.length||row.related_reference||row.candidates?.length||
+     !row.comparison?.comparable||row.comparison.names?.length!==1)return null;
+  return row.comparison.names[0];
+}
+function singleAlternative(row){
+  const retry=retryReference(row);
+  if(retry&&!retry.example)return retry;
+  if(row.correction||row.selection||row.candidate||row.suggestion||row.related_reference||
+     row.product||row.options?.length||row.candidates?.length!==1||secondaryRole(row))return null;
+  const only=row.candidates[0];
+  return only.method==="beam"&&only.evidence&&!only.example?only:null;
 }
 function medicineEvidence(row){
+  if(secondaryRole(row))return false;
   return row.kind!=="schedule" && !!(row.related_reference || spellingPreview(row) || row.selection || row.product || row.information ||
     row.options?.length || row.candidates?.length || (!row.correction && row.candidate));
 }
@@ -391,19 +506,23 @@ $("toggleRegions").onclick=()=>{
   $("unmatched").hidden=!$("unmatched").hidden;
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
 };
+const unclear="This crop is too unclear for a reliable match. Try a tighter crop or upload a clearer photo. If it’s still unclear, check with the prescriber or a pharmacist.";
 function cards(){
   $("undo").hidden=!excluded.length;
   cardButtons.clear();
   $("cards").replaceChildren();$("unmatched").replaceChildren();
   const groups=reviewGroups(items);
-  const pending=groups.filter(({item})=>!medicineEvidence(item)).length;
+  $("secondaryRows").replaceChildren();
+  const other=groups.filter(({item})=>secondaryRole(item)).length;
+  $("secondaryArea").hidden=!other;
+  const pending=groups.filter(({item})=>!medicineEvidence(item)).length-other;
   $("unmatchedArea").hidden=!pending;
-  const failed=groups.filter(({item})=>item.error).length;
+  const failed=groups.filter(({item})=>item.error&&item.reason!=="insufficient image detail").length;
   $("resultCount").textContent=groups.length?
-    [groups.length-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
-  if(pending===groups.length&&pending&&!reviewToggled)$("unmatched").hidden=false;
+    [groups.length-other-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
+  if(pending&&!reviewToggled&&(pending===groups.length-other||items.some(retryReference)))$("unmatched").hidden=false;
   const spellings=groups.filter(({item})=>!medicineEvidence(item)&&item.suggestion).length;
-  $("toggleRegions").textContent="Items needing review ("+pending+")"+
+  $("toggleRegions").textContent="Medicine Lines to Review ("+pending+")"+
     (spellings?" · "+spellings+" spelling suggestion"+(spellings===1?"":"s"):"");
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
   $("empty").hidden=groups.length>0;
@@ -411,15 +530,35 @@ function cards(){
   $("saveArea").hidden=!groups.some(saveable)||!session?.user;
   groups.forEach(({item:row,notes},n)=>{
     const matched=medicineEvidence(row);
-    const b=button($(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n)});
+    const role=secondaryRole(row);
+    const b=button(role?$("secondaryRows"):$(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n);else if(job.signal===scanning)details(row,n,null,true)});
     cardButtons.set(row,b);
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
     if(row.item_id)b.setAttribute("data-item-id",row.item_id);
-    el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.error?"Reading failed":"Review region "+(n+1)));
-    preview(b,row);
-    if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
+    if(role){
+      el(b,"strong",role+" · Item "+(n+1));
+      preview(b,row);
+      el(b,"span","Open to inspect or recrop.");
+      return;
+    }
+    const retry=retryReference(row);
+    el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":retry?"Second reading · needs review":row.status));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(retry?"Possible · "+retry.name:row.reason==="insufficient image detail"?"Unclear crop":row.error?"Reading failed":row.candidates?.length?"Possible · "+row.candidates[0].name:"Review region "+(n+1)));
+    const pair=el(b,"span","","crop-pair");
+    preview(pair,row);
+    if(row.source==="manual"||matched||row.box?.word)el(pair,"span",row.raw_text?"Original · "+row.raw_text:row.error&&row.reason!=="insufficient image detail"?"Read unavailable":"Unclear handwriting");
+    for(const c of row.candidates||[])if(c.explanation)el(b,"span",c.explanation);
+    if(row.retryError)el(b,"span","Second reading failed · "+row.retryError);
+    if(row.comparison)el(b,"span","Contrast copy · "+(row.comparison.raw||"Unclear"));
+    if(!retry)for(const c of row.comparison?.names||[])el(b,"span","Possible name from second reading · "+c.name+" · unconfirmed");
+    const fragment=uncertainWord(row,session?.names||[]);
+    if(fragment&&!secondaryRole(row))el(b,"span","Check spelling · "+fragment.name+" · unclear ending “"+fragment.suffix+"”");
+    const form=observedForms(row);
+    if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
+    if(row.box?.context?.length&&!row.context_readings)el(b,"span","Nearby instructions not read");
+    else if(row.box?.partial_name)el(b,"span","Name fragment · check the full line for suffixes and strength");
+    else if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
     if(row.user_instruction){
@@ -429,22 +568,28 @@ function cards(){
       const fields=row.context_readings.flatMap(ctx=>observations(ctx));
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
-    const alternatives=(row.candidates||[]).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
+    const alternative=singleAlternative(row);
+    if(alternative&&!retry)el(b,"span","Alternate reading · "+alternative.evidence+" · spelling and formulation unconfirmed");
+    const alternatives=(row.candidates||[]).filter(c=>!c.explanation&&c!==alternative).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
     if(alternatives.length)el(b,"span","Other possible names · "+alternatives.join(", "));
     if(!matched){
       if(row.kind!=="schedule"&&!row.correction&&!row.error){
         if(row.source==="manual"||row.box?.word){
-          el(b,"span",row.raw_text?.trim()?"Unverified OCR · "+row.raw_text:"No readable text");
+
           if(row.secondary&&row.secondary!==row.raw_text)el(b,"span","Second reading · "+row.secondary);
         }else if(row.raw_text?.trim()){
           el(b,"span","Open to inspect the unverified text");
         }
       }
-      if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+      if(retry)el(b,"span","Alternative OCR · "+retry.evidence+" · identity unconfirmed");
+      else if(row.comparison)el(b,"span",row.comparison.names.length?"Several possibilities. Open to compare.":"Unresolved after rechecking. Try a tighter crop or consult the prescriber or pharmacist.");
+      else if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+      else if(row.reason==="insufficient image detail")el(b,"span",unclear);
+      else if(row.reason==="reading reached token limit")el(b,"span","Incomplete reading. Select one shorter line and retry.");
       else if(row.error)el(b,"span",row.error);
       else if(row.kind!=="schedule"&&!row.correction)el(b,"span",row.status==="catalog match unavailable"
-        ?"No matching entry. Recrop just the name without numbering, form or timing."
-        :"Check the original or adjust the crop.");
+        ?"No verified catalog record for this reading."
+         :row.status==="unreadable"&&!row.reason?unclear:"Check the original or adjust the crop.");
       for(const note of notes){
         el(b,"span",timing(note)||"Possible instructions · check the handwriting");
         preview(b,note);
@@ -455,7 +600,7 @@ function cards(){
       el(b,"span","Readings disagree · check the name");
       el(b,"span","First OCR · "+(row.raw_text||"Unreadable"));
       el(b,"span","Second OCR · "+(row.secondary||"Unreadable"));
-    }else el(b,"span","Read · "+(row.raw_text||"No readable text"));
+    }
     for(const note of notes){
       el(b,"span",timing(note)||"Possible instructions · check the handwriting");
       preview(b,note);
@@ -466,9 +611,9 @@ function cards(){
     if(row.reason==="no compatible formulation")el(b,"span","Conflicting details · check strength, form and route");
     if(row.reason==="ingredient only"&&!row.selection)el(b,"span","Ingredient found · brand unconfirmed");
     if(row.reason==="short name ambiguous")el(b,"span","Short name unclear. Check the full word and strength.");
-    if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved");
+    if(!row.product&&((!row.correction&&row.candidate)||row.options?.length))el(b,"span","Exact formulation unresolved · open to review");
     if(row.fields.unconfirmed_number)el(b,"span","Number without a unit · "+row.fields.unconfirmed_number.join(", ")+" · check strength");
-    const observed=[row.fields.form,...observations(row).filter(v=>v!==timing(row))].filter(Boolean).join(" · ");
+    const observed=observations(row).filter(v=>v!==timing(row)).join(" · ");
     if(observed)el(b,"span","Observed · "+observed);
     if(row.correction&&!row.selection&&!row.information&&!row.suggestion)el(b,"span",row.options.length?"Choose the matching product to see details.":"No compatible product for this correction.");
     if(!row.correction||row.selection||row.information){
@@ -481,7 +626,8 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||row.related_reference?.example?.clinical?.uses||row.related_reference?.information?.uses||(spellingPreview(row)&&row.suggestion_info.uses)||"Information unavailable");
+      }else el(b,"span",row.error||row.information?.uses||alternative?.info?.uses||
+        (spellingPreview(row)&&(row.suggestion_info?.uses))||"Information unavailable");
     }
   });
 }
@@ -489,16 +635,174 @@ function link(parent,url,label){
   if(!/^https:\/\//i.test(url))return;
   const a=el(parent,"a",label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";
 }
-function details(row,n,view=null){
+// Preserve the source canvas. Stretch only the copy used for optional re-reading.
+function contrastCrop(source){
+  const w=source.width,h=source.height,pad=Math.ceil(h*.15);
+  const out=document.createElement("canvas");
+  out.width=w+2*pad;out.height=h+2*pad;
+  if(out.width*out.height>5000000)throw Error("Select a smaller crop first.");
+  const g=out.getContext("2d");
+  g.fillStyle="white";g.fillRect(0,0,out.width,out.height);g.drawImage(source,pad,pad);
+  const pixels=g.getImageData(pad,pad,w,h),data=pixels.data;
+  const histogram=new Uint32Array(256),gray=new Uint8Array(w*h);
+  for(let i=0;i<gray.length;i++){
+    const j=i*4;
+    gray[i]=Math.round(.299*data[j]+.587*data[j+1]+.114*data[j+2]);
+    histogram[gray[i]]++;
+  }
+  function percentile(q){
+    let sum=0;
+    for(let i=0;i<256;i++)if((sum+=histogram[i])>Math.floor(gray.length*q))return i;
+  }
+  const lo=percentile(.01),hi=percentile(.85);
+  if(hi-lo>30){
+    for(let i=0;i<gray.length;i++)data[i*4]=data[i*4+1]=data[i*4+2]=(gray[i]-lo)*255/(hi-lo);
+    g.putImageData(pixels,pad,pad);
+  }
+  return out;
+}
+
+function comparableReadings(original,retry){
+  // New evidence may offer a name for comparison, never an exact formulation.
+  if(original.versions?.models?.secondary||retry.versions?.models?.secondary||
+     !original.versions?.models?.primary?.sha256||
+     original.versions.models.primary.sha256!==retry.versions?.models?.primary?.sha256||
+     original.versions.catalog!==retry.versions.catalog)return false;
+  for(const row of [original,retry]){
+    if(Object.keys(row.fields||{}).length||row.kind||row.error||
+       /disagreement|token limit|incompatible|no compatible/.test(row.reason||""))return false;
+  }
+  return /^[A-Za-z .-]+$/.test(original.raw_text);
+}
+
+function comparisonNames(original,retry){
+  if(!comparableReadings(original,retry)||!/^[A-Za-z .-]+$/.test(retry.raw_text))return [];
+  return (retry.candidates||[]).filter(c=>/^[a-z]{4,}$/i.test(c.name)&&
+    c.evidence?.trim().toLowerCase()===c.name.toLowerCase()).slice(0,3);
+}
+
+// A mixed digit/letter suffix is evidence of an unresolved reading. Never
+// translate it into a number, retrieve a variant or count it as an identity.
+function uncertainWord(row,names){
+  if(row.correction||row.selection||row.kind||row.error||row.versions?.models?.secondary||
+     Object.keys(row.fields||{}).length||/disagreement|token limit|compatible/.test(row.reason||""))return;
+  const reading=row.comparison?.raw||row.raw_text||"";
+  if(row.comparison&&!row.comparison.comparable)return;
+  const parts=/^([a-z]{4,}) +(\d[a-z]{1,3})$/i.exec(reading.trim());
+  if(!parts||/^(mg|ml|mcg|iu|sr|er|xr|cr|g|l)$/i.test(parts[2].slice(1)))return;
+  const name=names.find(value=>value.toLowerCase()===parts[1].toLowerCase());
+  if(name)return {name,suffix:parts[2]};
+}
+
+function needsRetry(row){
+  // A second rendering cannot resolve a verifier conflict or missing digits.
+  return !!(row.box&&!row.comparison&&!row.error&&!row.correction&&!row.selection&&
+    !row.kind&&!row.suggestion&&!secondaryRole(row)&&!medicineEvidence(row)&&
+    row.status!=="unsupported"&&row.versions?.catalog&&
+    (row.word_count===1||row.name_only||row.source==="manual"&&row.word_count==null)&&
+    comparableReadings(row,row)&&/[a-z]{2}/i.test(row.raw_text));
+}
+
+async function retryUncertain(rows,signal){
+  for(const [i,row] of rows.entries()){
+    signal.throwIfAborted();
+    if(!items.includes(row))continue;
+    msg("Rechecking unclear handwriting and searching the local catalog · "+(i+1)+" of "+rows.length);
+    try{
+      await secondReading(row,signal);
+    }catch(error){
+      signal.throwIfAborted();
+      row.retryError=error.message;
+    }
+    cards();
+  }
+}
+
+async function secondReading(row,signal){
+  const crop=cropCanvas(pages[row.page-1].c,row.box.word||row.box);
+  const second=await api("/api/read",{image:cropPayload(contrastCrop(crop)),single_entry:true,
+    name_only:true,alternatives:true},signal);
+  signal.throwIfAborted();
+  if(!items.includes(row))return;
+  if(second.error)throw Error(second.error);
+  const names=comparisonNames(row,second);
+  row.comparison={raw:second.raw_text,comparable:comparableReadings(row,second),names};
+  row.retryError=null;
+  // Only bibliographic links for exact brand spellings. No variant, price
+  // or prescribing information may be inferred from the name alone.
+  const candidate=retryReference(row);
+  if(candidate&&!candidate.info&&!candidate.example){
+    try{
+      const result=await api("/api/catalog-prefix",{prefix:candidate.name,evidence:row.raw_text},signal);
+      signal.throwIfAborted();
+      if(!items.includes(row))return;
+      const sources=new Map();
+      for(const match of result.matches){
+        const identity=match.example?.identity, source=match.example?.sources?.identity;
+        if(source?.url&&identity?.brand?.toLowerCase()===candidate.name.toLowerCase())
+          sources.set(source.url,{url:source.url,publisher:source.publisher,retrieved:source.retrieved});
+      }
+      candidate.identitySources=[...sources.values()];
+    }catch(error){
+      signal.throwIfAborted();
+      candidate.sourceError=true;
+    }
+  }
+}
+
+function compareCrop(row,n){
+  $("detail").close();
+  return work(async signal=>{
+    msg("Comparing handwriting on a higher-contrast copy…");
+    await secondReading(row,signal);
+    if(!items.includes(row))return;
+    msg("Compare both readings with the original. No product selected.");
+    details(row,n);
+  });
+}
+
+function details(row,n,view=null,reading=false){
   active=row;show(row.page-1);cards();
-  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
+  const alternative=!view&&singleAlternative(row);
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:alternative?"Possible · "+alternative.name:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
+  if(row.comparison){
+    el(evidence,"p","Contrast copy · "+(row.comparison.raw||"Unreadable"));
+    for(const c of row.comparison.names){
+      el(evidence,"p","This may read "+c.name+" because a second decoding produced that spelling. The identity and formulation remain uncertain.");
+      if(!view)button(evidence,"View reference · "+c.name,()=>details(row,n,c));
+    }
+    if(!row.comparison.names.length&&!medicineEvidence(row))el(evidence,"p","No reliable match after two readings. Try a tighter crop or check with the prescriber or pharmacist.");
+  }else if(!reading&&!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!row.kind&&
+            !secondaryRole(row)&&!row.versions?.models?.secondary&&row.status!=="unsupported"){
+    button(evidence,"Recheck handwriting",()=>compareCrop(row,n));
+  }
+  const fragment=uncertainWord(row,session?.names||[]);
+  if(fragment&&!secondaryRole(row)){
+    el(evidence,"p","The letters match the catalog spelling "+fragment.name+". The ending “"+fragment.suffix+"” is unclear. The strength and unit are unresolved.");
+  }
   if(row.box?.word){
+    if(row.box.partial_name&&!row.correction)el(evidence,"p","Only part of this line was read. Read the whole entry to check the suffix, form and strength.");
     el(evidence,"strong","Word sent to the reader");
     preview(evidence,{page:row.page,box:row.box.word});
-    if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
+    if(row.box.context?.length&&!row.context_readings){
+      el(evidence,"p","Nearby instructions not read. Check the lines below against this name.");
+      for(const box of row.box.context)preview(evidence,{page:row.page,box});
+      if(!job)button(evidence,"Read nearby instructions",()=>{
+        if(job||!items.includes(row))return;
+        d.close();
+        return work(async signal=>{
+          msg("Reading nearby instructions…");
+          await readContext(row,signal);
+          if(!items.includes(row))return;
+          msg("Check the instructions and which medicine they belong to.");
+          if(!d.open)details(row,n);
+          else cards();
+        });
+      });
+    }else if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
     else el(evidence,"strong","Nearby lines · check that they belong to this entry");
     for(const [i,ctx] of (row.context_readings||[]).entries()){
       const box=row.box.context?.[i];
@@ -508,6 +812,8 @@ function details(row,n,view=null){
     }
   }
   if(timing(row))el(evidence,"p",timing(row));
+  if(alternative&&!row.comparison)el(evidence,"p","Alternate reading · "+alternative.evidence+". Compare the spelling with the original. This possible name is unconfirmed.");
+  if(view?.evidence && view.evidence!==row.raw_text)el(evidence,"p","Alternative OCR · "+view.evidence);
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
   if(row.reason)el(evidence,"p",row.reason.replaceAll("_"," "));
@@ -517,9 +823,57 @@ function details(row,n,view=null){
     preview(evidence,note);
     el(evidence,"p","Unverified OCR · "+(note.raw_text||"Unreadable"));
     el(evidence,"p",timing(note)||"Check the original. No dose or frequency confirmed.");
-    button(evidence,note.kind==="schedule"?"Detach timing marks":"Review as separate medicine",()=>{
+    if(!reading)button(evidence,note.kind==="schedule"?"Detach timing marks":"Review as separate medicine",()=>{
       note.separate=true;d.close();cards();draw();
     });
+  }
+  if(secondaryRole(row)&&row.kind!=="schedule"){
+    el(f,"p","Possible page information. Recrop if this contains a medicine.");
+  }else if(row.kind==="schedule"){
+    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
+  }else if(view||!row.correction||row.selection||row.information){
+    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference||alternative&&{information:alternative.info};
+    const record=!view&&row.selection?row.product:null;
+    const id=record?.identity||{};
+    if(!record&&(row.options?.length||view?.example||row.suggestion_product||reference?.example)){
+      el(f,"p","Confirm the exact product below only if the original supports it. Correct the text first if needed.");
+    }
+    const primaryInfo=view?null:row.information||(spellingPreview(row)&&row.suggestion_info);
+    const info=record?record.clinical:reference?.example?{}:(reference?.information||primaryInfo||{});
+    el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
+    if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
+    if(view||alternative||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
+    if(info.scope)el(f,"p",info.scope);
+    const missing=[];
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+      if(!value){missing.push(label);continue}
+      el(f,"strong",label);el(f,"p",value);
+    }
+    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
+    el(f,"h3","Indian prices");
+    const prices=record?.prices||[];
+    const priceLines=priceLabels(prices);
+    for(const label of priceLines)el(f,"p",label);
+    if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
+    for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
+    el(f,"h3","Sources");
+    const possible=view||alternative;
+    if(possible?.sourceError)el(f,"p","Catalog source lookup unavailable.");
+    if(possible?.identitySources?.length){
+      el(f,"p","Catalog spelling only. The listed product and strength are unconfirmed.");
+      for(const source of possible.identitySources)
+        link(f,source.url,possible.name+" · "+source.publisher+" · retrieved "+source.retrieved);
+    }
+    const seen=new Set();
+    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
+      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
+    }
+  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
+  if(reading){
+    previewRow=row;
+    el(f,"p","Analysis continues. Check the final reading before editing or choosing a product.");
+    return openDrawer();
   }
   button(evidence,"Recrop and retry",()=>{
     d.close();editing=row;showMobileView("preview");
@@ -548,14 +902,66 @@ function details(row,n,view=null){
       if(row.lookup===request)feedback.textContent=error.message;
     }
   }
-  if(row.options?.length){
+  if(!view&&!secondaryRole(row)&&!row.selection&&row.reason==="short name ambiguous"){
+    const spelling=(row.correction||row.raw_text||"").trim();
+    if(/^[a-z]{3,4}$/i.test(spelling)){
+      el(evidence,"p","A short word can match a different medicine. Check the full spelling before using the reference.");
+      button(evidence,"Look up exact spelling · "+spelling,async()=>{
+        const result=await lookup("/api/catalog-prefix",{prefix:spelling,evidence:spelling});
+        if(!result)return;
+        const match=result.matches.find(m=>m.info&&m.name.toLowerCase()===spelling.toLowerCase());
+        if(match)details(row,n,{...match,catalogSearch:true});
+        else feedback.textContent="No verified catalog record for this reading.";
+      });
+    }
+  }
+  if(view)button(f,"Back to this reading",()=>details(row,n));
+  const tools=el(f,"details","","optional-tools");
+  el(tools,"summary","Optional review tools");
+  if(!view&&!secondaryRole(row)&&row.kind!=="schedule"&&!row.product){
+    el(tools,"h3","Browse the catalog");
+    const letters=field(tools,"First letters");letters.maxLength=30;
+    if(row.comparison?.raw){
+      const word=row.comparison.raw.match(/^[A-Za-z]{4,}(?=\s|$)/)?.[0];
+      if(word)button(tools,"Use visible letters · "+word,()=>{
+        letters.value=word;
+        letters.focus();
+        el(matches,"p","Only the letters were copied. Check every digit on the original before choosing a variant.");
+      });
+    }
+    if(row.candidates?.length&&!secondaryRole(row)){
+      button(tools,"See more",()=>{
+        letters.value=row.candidates[0].name.slice(0,2);
+        letters.focus();
+        search.onclick();
+      });
+    }
+    const forms=row.correction?[]:observedForms(row);
+    el(tools,"p","Search respects the written strength and form.");
+    const matches=el(tools,"div");
+    const search=button(tools,"Search catalog",async()=>{
+      matches.replaceChildren();
+      const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:forms.length===1?forms[0]:"",evidence:row.correction||row.raw_text||""});
+      if(!result)return;
+      if(!result.matches.length){el(matches,"p","No compatible catalog entry for those letters. Check the spelling, strength and form.");return}
+      el(matches,"p",result.total>result.matches.length?
+        "Showing "+result.matches.length+" of "+result.total+" catalog entries. Enter more letters to narrow the list.":
+        "Catalog entries to compare with the original.");
+      for(const match of result.matches){
+        const identity=match.example?.identity;
+        const text=[match.name,identity?.strength,identity?.form,identity?.release].filter(Boolean).join(" · ");
+        button(matches,text,()=>details(row,n,{...match,catalogSearch:true}));
+      }
+    });
+  }
+  if(!view&&!secondaryRole(row)&&row.options?.length&&(!row.box?.partial_name||row.correction)){
     el(f,"h3",row.reason==="ingredient only"?"Catalog products with this ingredient":"Explicit product choice · unverified");
     if(row.reason==="ingredient only")el(f,"p","The ingredient does not establish a brand. Choose only if the original identifies that product.");
     for(const id of row.options)button(f,[id.brand,id.strength,id.form,id.release,id.manufacturer].filter(Boolean).join(" "),async()=>{
       const result=await lookup("/api/product",{text:row.correction||row.raw_text,id:id.id});
       if(!result)return;
       row.selection=id.id;row.product=result.product;row.selectionCatalog=result.catalog;
-      cards();d.close();
+      cards();details(row,n);
     });
   }
   if(row.kind!=="schedule"){
@@ -573,72 +979,64 @@ function details(row,n,view=null){
       for(const line of observations(row.user_instruction))el(f,"p",line);
     }
   }
-  const fix=field(f,"Correct transcription","text",row.correction||"");
-  fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
+  const fix=field(tools,"Correct transcription","text",row.correction||"");
+  fix.setAttribute("list","options");const list=el(tools,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
   if(row.suggestion&&row.proposed_text){
     for(const edit of row.spelling_edits||[]){
       const change=edit.operation==="delete"?"remove "+edit.before:
         edit.operation==="insert"?"insert "+edit.after:edit.before+" → "+edit.after;
-      el(f,"p","Possible edit at character "+edit.position+" · "+change);
+      el(tools,"p","Possible edit at character "+edit.position+" · "+change);
     }
-    el(f,"p","Similar spelling only. Compare the original crop before correcting.");
-    button(f,"Copy spelling · "+row.suggestion,()=>{
+
+    button(tools,"Copy spelling · "+row.suggestion,()=>{
       fix.value=row.proposed_text;fix.oninput();fix.focus();
     });
   }
+  if(!row.correction&&!row.selection)for(const c of row.comparison?.names||[]){
+    button(tools,"Compare spelling · "+c.name,()=>{fix.value=c.name;fix.oninput();fix.focus()});
+  }
   fix.maxLength=100;
   fix.oninput=()=>{row.lookup=null;feedback.textContent=""};
-  button(f,"Confirm my correction",async()=>{
+  button(tools,"Confirm my correction",async()=>{
     const text=fix.value.trim();
     if(text.length>100){feedback.textContent="Use a shorter transcription.";return}
     if(!text){feedback.textContent="Enter the spelling you checked.";return}
     const result=await lookup("/api/correction",{text});
     if(!result)return;
-    Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,
+    Object.assign(row,{selection:null,selectionCatalog:null,correction:text,product:null,comparison:null,
       information:result.information,options:result.options,kind:result.kind,correctedFrequency:result.frequency,
-      related_reference:null,reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
+      related_reference:null,candidates:[],reason:result.reason,suggestion:result.suggestion,suggestion_info:result.suggestion_info,spelling_edits:result.spelling_edits,proposed_text:result.proposed_text});
     cards();details(row,n);
   });
-  if(row.candidates?.length){
+  if(row.candidates?.length&&!secondaryRole(row)&&!row.selection){
     el(f,"h3","Possible names");
-    el(f,"p","Identity confidence unavailable.");
     for(const candidate of row.candidates){
+      if(candidate.explanation)el(f,"p",candidate.explanation);
       button(f,"View "+candidate.name,()=>details(row,n,candidate));
+      if(candidate.method==="partial")button(f,"Compare spelling · "+candidate.name,()=>{
+        tools.open=true;
+        fix.value=row.raw_text.replace(/[a-z?]+(?:…|[.]{2,}|[?][a-z]*)/i,candidate.name);
+        fix.oninput();fix.focus();
+      });
     }
   }
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
-    el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
+    el(f,"p",row.box?.context?.length&&!row.context_readings?"Duration not checked.":row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
-  if(row.kind==="schedule"){
-    el(f,"p","Timing evidence only. Check which medicine this belongs to.");
-  }else if(!row.correction||row.selection||row.information){
-    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
-    const record=view?view.example:row.product||reference?.example;
-    const id=record?.identity||{};
-    const info={...(reference?.information||{}),...(record?.clinical||row.information||(spellingPreview(row)&&row.suggestion_info)||{})};
-    el(f,"h3",reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
-    if(reference)el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
-    if(info.scope)el(f,"p",info.scope);
-    const missing=[];
-    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
-      if(!value){missing.push(label);continue}
-      el(f,"strong",label);el(f,"p",value);
-    }
-    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
-    el(f,"h3","Indian prices");
-    for(const label of priceLabels(row.product?.prices||[]))el(f,"p",label);
-    if(!row.product?.prices.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
-    for(const price of row.product?.prices||[])link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
-    el(f,"h3","Sources");
-    const seen=new Set();
-    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
-    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
-      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
-    }
-  }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
-  d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
-  $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
+  openDrawer();
+  function openDrawer(){
+    d.onclose=()=>{
+      previewRow=null;
+      row.lookup=null;
+      if(!items.includes(row))return;
+      if(!secondaryRole(row)&&!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();
+      else cardButtons.get(row)?.focus();
+    };
+    $("back").onclick=()=>d.close();
+    if(!d.open)d.showModal();
+    d.scrollTop=0;
+  }
 }
 $("save").onclick=async()=>{
   const reviewed=reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,
@@ -652,6 +1050,7 @@ async function init(){
   const user=session.user;
   $("adminLink").hidden=user?.role!=="admin";
   if(user)$("accountLink").textContent=user.username;
+  if(path==="/account"){const link=el(root,"a","Doctor profiles");link.href="/doctors"}
   if(path==="/"){
     const state=await api("/api/state");
     readiness(state.readiness);

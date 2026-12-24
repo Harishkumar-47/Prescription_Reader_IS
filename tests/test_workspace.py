@@ -382,7 +382,7 @@ def test_unconfirmed_or_conflicting_readings_never_select_ocid(app,raw):
 
 def test_ingredient_guidance_cannot_apply_to_different_product(app):
     seed=json.loads(Path("data/india.json").read_text())
-    seed["clinical"][-1]["product"]="in-dolo-650"
+    next(r for r in seed["clinical"] if r["source"].startswith("nhs-omeprazole"))["product"]="in-dolo-650"
     with pytest.raises(ValueError):
         catalog.sync(app.store,json.dumps(seed).encode())
 
@@ -525,6 +525,80 @@ def test_smooth_regions_never_reach_decoder(app):
 ])
 def test_instruction_words_stay_out_of_name(text,name):
     assert catalog.parse(text)[0]==name
+
+
+def test_prefix_catalog_browse_returns_references_without_resolving_the_crop(app):
+    browse=lambda prefix,form="":app.workspace.dispatch("/api/catalog-prefix",
+        {"prefix":prefix,"form":form},"")
+    results=browse("cro","tab")
+    assert results["total"]==2
+    assert {row["example"]["identity"]["id"] for row in results["matches"]}=={"in-crocin-500","in-crocin-650"}
+    assert all("candidate" not in row and "confidence" not in row for row in results["matches"])
+    assert browse("cro","syrup")=={"matches":[],"total":0}
+    assert browse("D","tablet")["matches"][0]["name"]=="Dolo"
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET enabled=0 WHERE id='in-dolo-650'")
+    assert not browse("Dolo")["matches"]
+    with pytest.raises(ValueError,match="first letters"):
+        browse("1-0-1")
+
+
+@pytest.mark.parametrize("raw,name,form",[
+    ("T Dolo 650 mg","Dolo","tablet"),
+    ("1) T. Dolo 650 mg","Dolo","tablet"),
+    ("Syp- Example 5 ml","Example","syrup"),
+    ("Syr: Example 5 ml","Example","syrup"),
+    ("Cap-Ocid 20 mg","Ocid","capsule"),
+    ("Susp. Example 120 mg/5 ml","Example","suspension"),
+    ("Oint: Example","Example","ointment"),
+    ("Inj. Example","Example","injection"),
+    ("Example cream","Example","cream"),
+])
+def test_written_form_labels_preserve_names_and_evidence(raw,name,form):
+    parsed,fields,spans=catalog.parse_spans(raw)
+    assert parsed==name
+    span,=[item for item in spans if item["field"]=="form"]
+    assert span["value"]==catalog.canonical(fields["form"][0])==form
+    assert raw[span["start"]:span["end"]]==span["raw"]
+    if "/" in raw:
+        assert "dose" not in fields
+
+
+@pytest.mark.parametrize("text,product",[
+    ("T Dolo 650 mg","in-dolo-650"),
+    ("1) T. Dolo 650 mg","in-dolo-650"),
+    ("Cap-Ocid 20 mg","in-ocid-20"),
+    ("Tab-Crocin 500 mg","in-crocin-500"),
+    ("Tab.Crocin 650 mg","in-crocin-650"),
+    ("Cap-Dolo 650 mg",None),
+    ("Syp: Dolo 650 mg",None),
+    ("T Dolo 500 mg",None),
+    ("Cap-Ocid 20 mcg",None),
+    ("Tab-Crocin 500 mg ER",None),
+    ("Cap-Ocid or Crocin 20 mg",None),
+    ("Clinic header",None),
+    ("Xqwertina",None),
+])
+def test_written_form_and_strength_must_agree_with_catalog(app,text,product):
+    row=catalog.resolve(app.store,app.matcher,text)
+    assert (row["product"]["identity"]["id"] if row["product"] else None)==product
+    assert row["raw_text"]==text and row["review_required"]
+
+
+def test_structured_spelling_preview_is_never_product_selection(app):
+    raw="Tab-Crocinn 650 mg"
+    row=catalog.resolve(app.store,app.matcher,raw)
+    assert row["suggestion"]=="Crocin" and row["proposed_text"]=="Tab-Crocin 650 mg"
+    assert row["suggestion_product"]["identity"]["id"]=="in-crocin-650"
+    assert not row["candidate"] and not row["product"] and row["options"]==[]
+    assert catalog.review_candidates(app.store,app.matcher,row,[],row["fields"])[0]["confidence"] is None
+    for wrong in ("Cap-Crocinn 650 mg","T Crocinn 649 mg","T Crocinn 650 mcg","T Crocinn 650 mg ER"):
+        assert not catalog.resolve(app.store,app.matcher,wrong).get("suggestion_product")
+    with app.store.connect() as db:
+        db.execute("UPDATE product SET enabled=0 WHERE id!='in-crocin-650'")
+    ingredient=catalog.resolve(app.store,app.matcher,"Tab Paracetamo 650 mg")
+    assert ingredient["suggestion"]=="Paracetamol"
+    assert ingredient["suggestion_product"] is None
 
 
 def test_schedule_and_meal_evidence_preserved(app):
@@ -715,3 +789,263 @@ def test_written_issue_date_is_separate_from_saved_time(app):
     saved,=accounts.account(app.store,session,"history",{})["records"]
     assert saved["issued_on"]=="2026-07-12" and saved["created"]!=saved["issued_on"]
     assert saved["items"][0]["evidence"]["item_id"]=="page1-item1"
+
+
+def test_partial_catalog_review(app):
+    for raw in ("DOL…", "C?OCI…", "DOL..."):
+        row=catalog.resolve(app.store, app.matcher,raw)
+        found=catalog.review_candidates(app.store,app.matcher,row,[],row["fields"])
+        assert [h["name"] for h in found]==["Crocin" if raw.startswith("C") else "Dolo"]
+        assert not row["product"] and found[0]["confidence"] is None
+        assert not catalog.review_candidates(app.store,app.matcher,dict(row,reason="crop disagreement"),[],{})
+    for raw in ("DOL… 500 mg","Cap. DOL…","DOL… SR","650","Q?T…","K…","NovelName"):
+        assert not catalog.partial_names(app.store,raw)
+    item=catalog.products(app.store)["in-dolo-650"]
+    assert item["sources"]["serious_effects"]["country"]=="GB"
+
+
+def test_single_entry_multi_line(app):
+    with pytest.raises(ValueError,match="Multiple lines"):
+        app.workspace.dispatch("/api/read",dict(image=pages.encoded(example()),single_entry=True),"")
+
+
+def test_failed_ocr_then_reviewed_variant(app):
+    dispatch = app.workspace.dispatch
+    original = "Dalo Bio"
+    app.recognizer.predict = lambda _: (original,b"")
+    reading = app.workspace.read("image","")
+    assert not reading["options"] and not reading["product"]
+    reviewed = {"text":"Dolo 650 mg tablet"}
+    variants = dispatch("/api/correction",reviewed,"")
+    assert [v["id"] for v in variants["options"]] == ["in-dolo-650"]
+    record = dispatch("/api/product",dict(reviewed,id="in-dolo-650"),"")["product"]
+    assert record["identity"]["composition"] == {"Paracetamol":"650 mg"}
+    assert "manufacturer lists" in record["clinical"]["uses"]
+    assert "severe allergic reactions" in record["clinical"]["serious_effects"]
+    assert record["prices"] == [] and reading["raw_text"] == original
+
+
+def test_footed_schedule_in_a_tight_crop():
+    from PIL import ImageFont
+    from itertools import product
+    font=ImageFont.truetype("DejaVuSans.ttf",34)
+    def crop(text):
+        image=Image.new("RGB",(320,90),"white")
+        ImageDraw.Draw(image).text((14,8),text,font=font,fill="black")
+        box=pages.lines(image)[0]
+        x,y,w,h=map(box.get,("x","y","w","h"))
+        return image.crop((x,y,x+w,y+h))
+    for digits in product("01",repeat=3):
+        text="-".join(digits)
+        assert pages.schedule_marks(crop(text))==text
+    for text in ("2-0-1","1-0-7","A-B-C","1+0+1","ABC","10 mg","650","1-0","1-0-1-0"):
+        assert pages.schedule_marks(crop(text)) is None, text
+
+
+def test_prefix_search_preserves_variant_constraints(app):
+    def ids(text):
+        found=app.workspace.dispatch("/api/catalog-prefix",{"prefix":"cro","evidence":text},"")
+        return [x["example"]["identity"]["id"] for x in found["matches"]]
+    assert ids("T. Cro… 650 mg")==["in-crocin-650"]
+    assert ids("Cro… 500")==["in-crocin-500"]
+    for conflicting in ["Cro… 50 mcg","Cap. Cro… 650 mg","Cro… 650 mg SR","Cro… + Other","Cro… 6.5"]:
+        assert ids(conflicting)==[]
+
+
+def test_azee_facts_follow_exact_variant_and_enabled_source(app):
+    store=app.store
+    def detail():
+        return app.workspace.dispatch("/api/product",dict(text="Azee 500 mg tablet",id="in-azee-500"),"")["product"]
+    product=detail()
+    assert product["sources"]["identity"]["country"]=="IN"
+    assert product["sources"]["uses"]["country"]=="GB"
+    assert "nausea" in product["clinical"]["common_effects"]
+    with store.connect() as db:
+        db.execute("UPDATE source SET enabled=0 WHERE id=?", (product["sources"]["common_effects"]["id"],))
+    assert "common_effects" not in detail()["clinical"] and "uses" in detail()["clinical"]
+
+
+def test_new_upload_can_preview_while_old_model_call_finishes(app):
+    data=dict(image=pages.encoded(example()))
+    w=app.workspace
+    with w.processing:
+        assert len(w.dispatch("/api/pages",data,"")["pages"])==1
+        with pytest.raises(RuntimeError,match="Reader busy"):
+            w.dispatch("/api/read",data,"")
+        with w.previews, pytest.raises(RuntimeError,match="another preview"):
+            w.dispatch("/api/pages",data,"")
+    with pytest.raises(ValueError):
+        w.dispatch("/api/pages",{"image":"bad"},"")
+    assert len(w.dispatch("/api/pages",data,"")["pages"])==1
+
+
+def test_tall_line_elsewhere_does_not_split_thin_connected_letter():
+    im=Image.new("RGB",(1024,1500),"white")
+    draw=ImageDraw.Draw(im)
+    draw.rectangle((90,100,250,260),fill="black")
+    draw.rectangle((110,500,200,515),fill="black")
+    draw.rectangle((140,515,143,550),fill="black")
+    draw.rectangle((100,550,360,600),fill="black")
+    boxes=pages.lines(im,prefer_list=False)
+    assert len(boxes)==2
+    assert boxes[1]["y"]<=500 and boxes[1]["y"]+boxes[1]["h"]>600
+
+
+@pytest.mark.parametrize("name",["Napa","Ace","Fexo"])
+def test_short_word_requires_deliberate_catalog_browse(app,name):
+    result=catalog.resolve(app.store,app.matcher,name)
+    assert not result["candidate"] and not result["information"] and not result["options"]
+    lookup=app.workspace.dispatch("/api/catalog-prefix",{"prefix":name,"evidence":name},"")
+    info=next(r["info"] for r in lookup["matches"] if r["name"]==name)
+    assert info["uses"] and info["information_source"].startswith("https://")
+    assert info.get("common_effects") or info.get("serious_effects")
+
+
+@pytest.mark.parametrize("name",["Aceta","Azithrocin","Esoral","Baclofen","Paracetamol"])
+def test_practice_reference_uses_sourced_ingredient_guidance(app,name):
+    result=catalog.resolve(app.store,app.matcher,name)
+    info=result["information"]
+    assert info["uses"] and info["scope"] and info["information_source"].startswith("https://")
+    assert info.get("common_effects") or info.get("serious_effects")
+    assert not result["product"]
+
+
+@pytest.mark.parametrize("count,step", [(3,145),(8,153),(12,139),(18,95)])
+def test_numbered_landscape_and_long_lists(app,count,step):
+    page=Image.new("RGB",(800,count*step+30),"white")
+    draw=ImageDraw.Draw(page)
+    for i in range(count):
+        y=10+i*step
+        for x,text in [(50,f"{i+1})"),(135,"Example"),(340,"10 mg"),(640,"Qty 30")]:
+            draw.text((x,y),text,fill="black",font_size=32)
+        draw.text((135,y+50),"1-0-0",font_size=30,fill="black")
+    result=app.workspace.dispatch("/api/locate",{"image":pages.encoded(page)},"")
+    assert result["mode"]=="list words" and not result["truncated"]
+    assert len(result["regions"])==count
+    for i,entry in enumerate(result["regions"]):
+        name=entry["word"]
+        assert 100<name["x"]<150 and 250<name["x"]+name["w"]<340
+        assert name["y"]<=35+i*step<name["y"]+name["h"]
+        assert [r["kind"] for r in entry["context"]]==["inline","below"]
+        for box in entry["context"]:
+            assert box["x"]+box["w"]<640
+            assert i*step<=box["y"]<box["y"]+box["h"]<=10+(i+1)*step
+
+
+def test_new_long_fixture_and_generic_sources(app):
+    from scripts.long_list_fixture import fixture, NAMES
+    im=fixture()
+    rows=pages.lines(im)
+    assert len(rows)==len(NAMES)
+    for i,(entry,name) in enumerate(zip(rows,NAMES)):
+        y=85+i*134
+        word=entry["word"]
+        assert word["y"]<=y+20<word["y"]+word["h"]
+        assert 120<word["x"]<160 and word["x"]+word["w"]<700
+        assert entry["multiple_words"] == (" " in name)
+        item=catalog.resolve(app.store,app.matcher,name)
+        assert item["candidate"]==name and not item["product"]
+        assert item["information"]["uses"]
+        if i<6 or name=="Folic Acid":
+            assert "https://www.nhs.uk/" in item["information"]["information_source"]
+            assert item["information"]["common_effects"]
+
+
+def test_margin_words_keep_original_line_and_withhold_on_misalignment():
+    im=Image.new("RGB",(530,510),"white")
+    draw=ImageDraw.Draw(im)
+    for y in (50,150,250,350,450):
+        draw.ellipse((9,y-16,45,y+16),outline="black",width=3)
+        draw.text((65,y-20),"T.",font_size=32,fill="black")
+        draw.text((145,y-20),"Example",font_size=32,fill="black")
+        draw.text((320,y-20),"SR 20",font_size=32,fill="black")
+    proposals=pages.margin_regions(im)
+    assert len(proposals)==5
+    for entry in proposals:
+        assert entry["partial_name"] and entry["w"]==im.width
+        assert 112<entry["word"]["x"]<160
+        assert entry["word"]["x"]+entry["word"]["w"]<320
+    draw.rectangle((115,225,529,280),fill="white")
+    draw.text((260,230),"Example",font_size=32,fill="black")
+    assert pages.margin_regions(im)==[]
+    assert pages.margin_regions(im.crop((0,0,530,200)))==[]
+
+
+def test_foreign_reference_never_confirms_indian_product(app):
+    row=catalog.resolve(app.store,app.matcher,"relentus")
+    assert row["information"]["generic_name"]=="Tizanidine"
+    assert "Bangladesh" in row["information"]["scope"]
+    assert row["product"] is None and not row["options"]
+
+
+@pytest.mark.parametrize("name",["Renova","Cartilex"])
+def test_brand_reference_cannot_supply_variant_or_inherit_suffix(app,name):
+    row=catalog.resolve(app.store,app.matcher,name)
+    assert row["information"]["uses"] and "Bangladesh" in row["information"]["scope"]
+    assert row["product"] is None and not row["options"]
+    variant=catalog.resolve(app.store,app.matcher,name+" Plus")
+    assert not variant["information"] and not variant["product"]
+
+
+def test_shifted_number_column_preserves_row_and_isolates_word():
+    from scripts.page_metrics import overlap
+    im=Image.new("RGB",(600,540),"white")
+    draw=ImageDraw.Draw(im)
+    expected=[]
+    for i in range(5):
+        x,y=42+10*i,60+100*i
+        draw.ellipse((x,y-19,x+39,y+19),outline="black",width=3)
+        draw.text((129,y-20),"T.",font_size=32,fill="black")
+        draw.text((200,y-20),"Example",font_size=32,fill="black")
+        draw.text((417,y-20),"SR 20",font_size=32,fill="black")
+        expected.append([200,y-16,130,32])
+    entries=pages.lines(im)
+    assert len(entries)==len(expected)
+    for entry,target in zip(entries,expected):
+        assert entry["partial_name"] and entry["w"]==im.width
+        assert overlap(target,[entry["word"][k] for k in "xywh"])>=.5
+    # A single long stroke across the left margin is not a compact marker.
+    draw.rectangle((0,135,120,185),fill="black")
+    assert not pages.margin_regions(im)
+
+
+def test_clipped_dash_column_handles_optional_form_prefix():
+    from scripts.page_metrics import overlap
+    im=Image.new("RGB",(720,760),"white")
+    draw=ImageDraw.Draw(im)
+    expected=[]
+    for i,y in enumerate([85,345,585]):
+        x=16-8*i
+        draw.line((x,y,x+29-i*6,y-2),width=4,fill="black")
+        a=140 if i!=1 else 74
+        if i!=1:
+            draw.text((70,y-37),"T.",font_size=40,fill="black")
+        draw.text((a,y-37),"Example",font_size=40,fill="black")
+        draw.text((414,y-37),"20",font_size=40,fill="black")
+        draw.text((147,y+46),"Practice only",font_size=30,fill="black")
+        expected.append([a,y-31,149,40])
+    rows=pages.lines(im)
+    assert len(rows)==3
+    for row,target in zip(rows,expected):
+        assert row["partial_name"] and row["w"]==im.width
+        assert overlap(target,[row["word"][k] for k in "xywh"])>=.5
+    assert not pages.edge_list(im.crop((0,0,720,550)))
+    assert len(pages.lines(im,prefer_list=False))>3
+
+
+def test_greedy_limit_blocks_incomplete_identity_and_instructions(app):
+    from prescription.recognizer import reached_limit
+    assert reached_limit([2]+[3]*32,2)
+    assert not reached_limit([2]+[3]*31+[2],[2,5])
+    assert not reached_limit([2,3],2)
+    app.recognizer.predict_checked=lambda value:("Crocin 650 mg tablet",b"",True)
+    result=app.workspace.read("crop","")
+    assert result["reason"]=="reading reached token limit"
+    assert result["ocr_hypotheses"][0]["truncated"]
+    assert not result["options"] and not result["fields"] and not result["candidates"]
+    assert not result["product"] and not result["information"]
+    app.recognizer.predict_images=lambda images,checked:[("15 days",True)]*len(images)
+    im=Image.new("RGB",(230,60),"white")
+    ImageDraw.Draw(im).text((15,8),"Duration",font_size=30,fill="black")
+    context=app.workspace.instructions([pages.encoded(im)])[0]
+    assert context["truncated"] and not context["fields"]
