@@ -83,11 +83,22 @@ function preview(parent,row){
 let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
+let scanning,previewRow;
 function busy(flag){
   for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
   $("single").disabled=$("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
+  if(!flag){
+    scanning=null;
+    const row=previewRow;
+    previewRow=null;
+    if(row&&$("detail").open){
+      const n=reviewGroups(items).findIndex(group=>group.item===row);
+      if(n<0)$("detail").close();
+      else details(row,n);
+    }
+  }
 }
 function stop(){
   job?.abort(); job=null;busy(false);msg("Cancelled. Completed readings are retained.");
@@ -380,6 +391,7 @@ function unchanged(row,layout,regions,page){
     regions.some(box=>JSON.stringify(box)===JSON.stringify(row.box));
 }
 function analyze(scope=null){return work(async signal=>{
+  scanning=signal;
   let errors=0,last="",count=0;const warnings=new Set(scope?["Reviewed the selected area only."]:[]);
   active=null;cards();
   const allLines=$("allLines").checked;
@@ -497,7 +509,7 @@ function cards(){
   groups.forEach(({item:row,notes},n)=>{
     const matched=medicineEvidence(row);
     const role=secondaryRole(row);
-    const b=button(role?$("secondaryRows"):$(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n)});
+    const b=button(role?$("secondaryRows"):$(matched?"cards":"unmatched"),"",()=>{if(!job)details(row,n);else if(job.signal===scanning)details(row,n,null,true)});
     cardButtons.set(row,b);
     b.className="card"+(active===row?" chosen":"");
     b.setAttribute("data-region",String(n));
@@ -668,7 +680,7 @@ function compareCrop(row,n){
   });
 }
 
-function details(row,n,view=null){
+function details(row,n,view=null,reading=false){
   active=row;show(row.page-1);cards();
   const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
@@ -677,7 +689,7 @@ function details(row,n,view=null){
   if(row.comparison){
     el(evidence,"p","Contrast copy · "+(row.comparison.raw||"Unreadable"));
     for(const c of row.comparison.names)el(evidence,"p","This may read "+c.name+" because another decoding of the crop produced that spelling. Check every letter and the formulation.");
-  }else if(!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!medicineEvidence(row)&&
+  }else if(!reading&&!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!medicineEvidence(row)&&
             !secondaryRole(row)&&!row.versions?.models?.secondary&&row.status!=="unsupported"){
     button(evidence,"Try a second reading",()=>compareCrop(row,n));
   }
@@ -724,7 +736,7 @@ function details(row,n,view=null){
     preview(evidence,note);
     el(evidence,"p","Unverified OCR · "+(note.raw_text||"Unreadable"));
     el(evidence,"p",timing(note)||"Check the original. No dose or frequency confirmed.");
-    button(evidence,note.kind==="schedule"?"Detach timing marks":"Review as separate medicine",()=>{
+    if(!reading)button(evidence,note.kind==="schedule"?"Detach timing marks":"Review as separate medicine",()=>{
       note.separate=true;d.close();cards();draw();
     });
   }
@@ -764,6 +776,11 @@ function details(row,n,view=null){
       if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
     }
   }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
+  if(reading){
+    previewRow=row;
+    el(f,"p","Analysis continues. Check the final reading before editing or choosing a product.");
+    return openDrawer();
+  }
   button(evidence,"Recrop and retry",()=>{
     d.close();editing=row;showMobileView("preview");
     $("nameOnly").checked=!!row.name_only;select({...(row.box.word||row.box)});canvas.focus()
@@ -910,8 +927,19 @@ function details(row,n,view=null){
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
     el(f,"p",row.box?.context?.length&&!row.context_readings?"Duration not checked.":row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
-  d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!secondaryRole(row)&&!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
-  $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;
+  openDrawer();
+  function openDrawer(){
+    d.onclose=()=>{
+      previewRow=null;
+      row.lookup=null;
+      if(!items.includes(row))return;
+      if(!secondaryRole(row)&&!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();
+      else cardButtons.get(row)?.focus();
+    };
+    $("back").onclick=()=>d.close();
+    if(!d.open)d.showModal();
+    d.scrollTop=0;
+  }
 }
 $("save").onclick=async()=>{
   const reviewed=reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,

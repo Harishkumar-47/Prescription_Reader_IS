@@ -269,7 +269,7 @@ ctx.fetch=async(url,options)=>{
     {fields:{},raw_text:"Example",status:"needs review"}};
 };
 const scopedId=await vm.runInContext(`
-  draw=()=>{};cards=()=>{};
+  draw=()=>{};
   pages=[{c:{width:128,height:128},words:[],rotation:0},{c:{width:128,height:128},words:[],rotation:0}];
   items=[];
   analyze({page:1,box:{x:20,y:30,w:80,h:70}}).then(()=>items[0].item_id)
@@ -303,7 +303,12 @@ console.log("Repeat scan checks passed");
   await vm.runInContext('items=[];pages=[{c:{width:300,height:100,toDataURL:()=>"data:image/jpeg;base64,fixture"},words:[],rotation:0}];$("deferContext").checked=true;analyze()',ctx);
   assert.deepEqual(requests,["/api/locate","/api/read"]);
   assert.match(nodes.message.textContent,/instructions not read/);
-  vm.runInContext("details(items[0],0)",ctx);
+  await vm.runInContext('job=new AbortController();scanning=job.signal;cardButtons.get(items[0]).onclick()',ctx);
+  assert.equal(nodes.detail.open,true);
+  assert.ok(nodes.facts.children.some(c=>c.textContent.startsWith("Analysis continues.")));
+  assert.ok(!nodes.facts.children[0].children.some(c=>c.textContent==="Exclude region"));
+  vm.runInContext("job=null;busy(false)",ctx);
+  assert.ok(nodes.facts.children[0].children.some(c=>c.textContent==="Exclude region"));
   assert.ok(nodes.facts.children.some(c=>c.textContent==="Duration not checked."));
   await nodes.facts.children[0].children.find(c=>c.textContent==="Read nearby instructions").onclick();
   assert.equal(requests.at(-1),"/api/context");
