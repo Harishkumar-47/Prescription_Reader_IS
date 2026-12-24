@@ -473,6 +473,12 @@ function secondaryRole(row){
   if(/^(?:after food|before food|empty stomach|twice weekly|daily|for \d+ (?:days?|weeks?|months?))$/i.test(text))return "Possible instructions";
   return "";
 }
+function singleAlternative(row){
+  if(row.correction||row.selection||row.candidate||row.suggestion||row.related_reference||
+     row.product||row.options?.length||row.candidates?.length!==1||secondaryRole(row))return null;
+  const only=row.candidates[0];
+  return only.method==="beam"&&only.evidence&&!only.example?only:null;
+}
 function medicineEvidence(row){
   if(secondaryRole(row))return false;
   return row.kind!=="schedule" && !!(row.related_reference || spellingPreview(row) || row.selection || row.product || row.information ||
@@ -544,7 +550,9 @@ function cards(){
       const fields=row.context_readings.flatMap(ctx=>observations(ctx));
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
-    const alternatives=(row.candidates||[]).filter(c=>!c.explanation).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
+    const alternative=singleAlternative(row);
+    if(alternative)el(b,"span","Alternate reading · "+alternative.evidence+" · spelling and formulation unconfirmed");
+    const alternatives=(row.candidates||[]).filter(c=>!c.explanation&&c!==alternative).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
     if(alternatives.length)el(b,"span","Other possible names · "+alternatives.join(", "));
     if(!matched){
       if(row.kind!=="schedule"&&!row.correction&&!row.error){
@@ -598,7 +606,7 @@ function cards(){
         const labels=priceLabels(row.product.prices);
         el(b,"span",labels.join(" • ")||"Current price unavailable");
         el(b,"em","View precautions and sources");
-      }else el(b,"span",row.error||row.information?.uses||
+      }else el(b,"span",row.error||row.information?.uses||alternative?.info?.uses||
         (spellingPreview(row)&&(row.suggestion_info?.uses))||"Information unavailable");
     }
   });
@@ -683,7 +691,8 @@ function compareCrop(row,n){
 
 function details(row,n,view=null,reading=false){
   active=row;show(row.page-1);cards();
-  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"Check this region");
+  const alternative=!view&&singleAlternative(row);
+  const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent=(view?"Review "+view.name:"")||row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:alternative?"Possible · "+alternative.name:"Check this region");
   const evidence=el(f,"div","","evidence");el(evidence,"strong","Prescription text · review required");
   el(evidence,"p",row.raw_text||"Unreadable");
   preview(evidence,row);
@@ -727,6 +736,7 @@ function details(row,n,view=null,reading=false){
     }
   }
   if(timing(row))el(evidence,"p",timing(row));
+  if(alternative)el(evidence,"p","Alternate reading · "+alternative.evidence+". Compare the spelling with the original. This possible name is unconfirmed.");
   if(view?.evidence && view.evidence!==row.raw_text)el(evidence,"p","Alternative OCR · "+view.evidence);
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
@@ -746,7 +756,7 @@ function details(row,n,view=null,reading=false){
   }else if(row.kind==="schedule"){
     el(f,"p","Timing evidence only. Check which medicine this belongs to.");
   }else if(view||!row.correction||row.selection||row.information){
-    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference;
+    const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference||alternative&&{information:alternative.info};
     const record=!view&&row.selection?row.product:null;
     const id=record?.identity||{};
     if(!record&&(row.options?.length||view?.example||row.suggestion_product||reference?.example)){

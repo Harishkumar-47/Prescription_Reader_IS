@@ -28,6 +28,22 @@ vm.runInContext('items[0].candidate="Test";items[0].information={uses:"Stored de
 assert.equal(nodes.cards.children[0].children.at(-1).textContent,"Stored description");
 console.log("Card and uncertainty checks passed");
 
+
+{
+  const alternative={name:"Example",evidence:"Exampel",method:"beam",info:{uses:"Reference text."}};
+  ctx.alt={page:1,status:"catalog match unavailable",raw_text:"Exmpl",candidates:[alternative],fields:{},options:[]};
+  vm.runInContext("items=[alt];cards();details(alt,0)",ctx);
+  assert.ok(nodes.cards.children[0].children.some(c=>c.textContent.includes("Alternate reading · Exampel")));
+  assert.ok(nodes.facts.children.some(c=>c.textContent==="Reference text."));
+  assert.equal(nodes.title.textContent,"Possible · Example");
+  assert.equal(ctx.alt.raw_text,"Exmpl");
+  assert.equal(ctx.alt.selection,undefined);
+  for(const extra of [{correction:"Other"},{candidates:[alternative,alternative]},{candidates:[{...alternative,example:{}}]}]){
+    assert.equal(vm.runInContext("singleAlternative",ctx)({...ctx.alt,...extra}),null);
+  }
+  console.log("Alternate evidence stays separate from confirmation");
+}
+
 // Synthetic geometry based on three form-bearing lines with indented marks.
 const line=(x,y,w,h,form)=>({box:{x,y,w,h},page:1,source:"line proposals",
   status:"catalog match unavailable",raw_text:form?"Tablet example":"unclear",
