@@ -196,3 +196,55 @@ predictions. A long generated line can still be an incorrect reading. Verify
 the manifest hash matches across reports. This development check does not
 assess the page detector, independent doctors, or product selection. No text
 is sent to a remote API or included in the aggregate output.
+
+## Local Playwright rehearsal, 24 December 2026
+
+Intel Core i5-10210U, about 7.6 GiB RAM, CPU, two OpenMP and MKL threads.
+The running API reported epoch3, SHA-256
+`590659f291831fec610705fc5d444fa165e7db083fb2b36175ecaa43270b101e`.
+No model was trained or swapped. Tests used local development inputs.
+
+* The three-entry practice section gave three list proposals. The first name
+  appeared at 309.7 s including loading, the last at 424.4 s. Total with the
+  nearby directions was 844.2 s. Two review suggestions had working drawers
+  with uses, effects, source links and unavailable current price. The third
+  had conflicting readings. This is too slow for a three-minute cold demo.
+* The 12-name synthetic page produced 12 regions. After warmup the first
+  result appeared at 43.6 s and the last at 443.3 s. On-demand instructions
+  issued zero context calls. Raw exact 4/12, 11/123 character errors.
+  The expected name was in the candidates array on 8/12 lines, up from
+  5/12 with the earlier catalog. A separate related reference on a
+  disagreement was excluded. Chrome opened a completed card during
+  processing at desktop size and at 360 px with no horizontal overflow.
+* Six de-identified photo sections were loaded together. The running
+  pre-patch detector returned 5, 9, 13, 13, 7 and 6 regions respectively
+  in 1,961 s including OCR. All 53 yielded some text. Only one returned a
+  candidate. No product was resolved. These regions include non-medicines.
+  Unknown medicine count and no confirmed transcriptions preclude accuracy,
+  false-positive or recall claims. No corrections were entered.
+* New Python detector boxes were passed to the browser reader on the same
+  source canvases for two sections. These were separate probes because the
+  running Python server predated the changes. On eight crops, greedy
+  returned 0/8 nonempty candidate arrays. Enabling three beams alongside
+  greedy returned 1/8. This extra suggestion has unknown correctness.
+  Replaying that response in the updated Chrome drawer preserved the
+  alternate reading and left selection empty. The restarted full backend
+  including truncation guards still needs local verification.
+
+Target-word overlap measured with scripts/page_metrics.py on development
+regions before and after the two localized fallbacks. Reference rectangles
+were chosen visually for debugging. They are not identity labels or an
+independent benchmark.
+
+| Layout | IoU ≥ 0.5 before → after | Mean best IoU before → after |
+|---|---|---|
+| Offset numbering, generated | 0/5 → 5/5 | .293 → .630 |
+| Offset numbering, photo section | 0/5 → 5/5 | .074 → .624 |
+| Clipped dashes, generated | 1/3 → 3/3 | .444 → .745 |
+| Clipped dashes, photo section | 0/3 → 3/3 | .285 → .742 |
+
+The new masks can omit unmarked lines. Inspect the whole page and rerun
+with Include unmarked lines when needed. Strong crop overlap can still
+produce wrong letters or a missing product. The local test run passed 312
+Python tests and four subtests. The Node smoke suite also passed after the
+drawer change. No calibration or clinical validation was performed.
