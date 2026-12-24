@@ -9,6 +9,8 @@ models/
 data/app/
 .medicine_ocr_env/
 data/test_photos/
+data/sample_prescriptions/
+data/india_medicines.csv
 handwriting_test_photos.zip
 data/expanded/
 .playwright-mcp/

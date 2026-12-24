@@ -26,17 +26,31 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Application:
-    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None, model_dir=None, verify_model_dir=None):
+    def __init__(self, root=ROOT, recognizer=None, detector=None, match_threshold=None, model_dir=None, verify_model_dir=None, vision=False, vision_model=None):
         self.root = root
         archive = root / "prescription_ai_model.zip"
         model_path = Path(model_dir) if model_dir is not None else root / "models/medicine_ocr_best"
-        if model_dir is None and archive.is_file():
+        if not vision and model_dir is None and archive.is_file():
             model_path = prepare_model(archive, model_path)
-        self.model_available = recognizer is not None or checkpoint_ready(model_path)
-        reference = load_reference(root / "data/medicines.csv")
+        if recognizer is not None:
+            self.recognizer = recognizer
+        elif vision:
+            from prescription.vision_recognizer import VisionRecognizer
+            self.recognizer = VisionRecognizer(model=vision_model)
+        else:
+            self.recognizer = Recognizer(model_path)
+        self.model_available = recognizer is not None or vision or checkpoint_ready(model_path)
+        curated = load_reference(root / "data/medicines.csv")
+        reference = list(curated)
+        extra = root / "data/india_medicines.csv"
+        if extra.is_file():
+            from prescription.reference import normalize_name
+            seen = {normalize_name(row["medicine_name"]) for row in curated}
+            reference += [row for row in load_reference(extra) if normalize_name(row["medicine_name"]) not in seen]
         self.store = Store(root / "data/app", [])
-        self.store.import_reference(reference,replace=True)
-        self.recognizer = recognizer or Recognizer(model_path)
+        # Only curated names carry info and feed the browser's name list; the
+        # bulk catalog is matched server-side but not shipped to the page.
+        self.store.import_reference(curated,replace=True)
         self.detector = detector or OptionalDetector(root / "models/medicine_detector.pt")
         threshold = float(os.environ.get("PRESCRIPTION_MATCH_THRESHOLD", MATCH_THRESHOLD)) if match_threshold is None else match_threshold
         self.matcher = MedicineMatcher(reference, threshold=threshold)
@@ -51,6 +65,12 @@ class Application:
 
         self.workspace = Workspace(self)
 
+    def missing_dependencies(self):
+        """Libraries the active engine needs; the vision engine skips torch."""
+        if hasattr(self.recognizer, "missing_dependencies"):
+            return self.recognizer.missing_dependencies()
+        return missing_dependencies()
+
     def state(self):
         reference=self.store.reference_entries()
         names={r["name"] for r in reference}
@@ -61,7 +81,7 @@ class Application:
             "model_available": self.model_available,
             "readiness": self.workspace.readiness(),
             "catalog_lookup_version": 1,
-            "missing_dependencies": missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
+            "missing_dependencies": self.missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),
             "detection": self.detector.state(),
             "medicines": reference,
             "records": [],
@@ -225,11 +245,16 @@ if __name__ == "__main__":
     parser.add_argument("--model-dir", type=Path, help="Use a separately installed local candidate checkpoint")
     parser.add_argument("--verify-model-dir", type=Path, help="Require agreement with a second local OCR checkpoint")
     parser.add_argument("--preload-model", action="store_true", help="Start loading the primary checkpoint when the server starts")
+    parser.add_argument("--vision", action="store_true", help="Read with a hosted vision model instead of local TrOCR (sends crops to a third-party API; needs an API key)")
+    parser.add_argument("--vision-model", help="Override the vision model id (e.g. claude-opus-5-6)")
     args = parser.parse_args()
-    application = Application(model_dir=args.model_dir, verify_model_dir=args.verify_model_dir)
+    vision = args.vision or os.environ.get("PRESCRIPTION_VISION_OCR", "").lower() in ("1", "true", "yes", "on")
+    application = Application(model_dir=args.model_dir, verify_model_dir=args.verify_model_dir, vision=vision, vision_model=args.vision_model)
     server = LocalServer(("127.0.0.1", args.port), make_handler(application))
     print(f"Prescription reader: http://127.0.0.1:{args.port}", flush=True)
-    if missing_dependencies():
+    if vision:
+        print(f"Vision OCR engine active ({application.recognizer.provider}:{application.recognizer.model}). Crops are sent to that API.", flush=True)
+    if application.missing_dependencies():
         print("Interface available. Install requirements.txt to enable recognition.", flush=True)
     elif args.preload_model and application.model_available:
         def preload():

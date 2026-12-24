@@ -21,7 +21,7 @@
 <button class="link" id="sample">Try real handwriting</button>
 <div id="workspace" hidden>
 <div class="viewer-toolbar">
-  <div class="row actions"><button class="primary" id="analyze">Analyze Prescription</button><button id="manual">Select region</button><button id="single">Read single crop</button><button id="cancel" hidden>Cancel</button><label><input type="checkbox" id="allLines"> Include unmarked lines</label></div>
+  <div class="row actions"><button class="primary" id="analyze">Analyze Prescription</button><button id="scanPage">Find all medicines (AI)</button><button id="manual">Select region</button><button id="single">Read single crop</button><button id="cancel" hidden>Cancel</button><label><input type="checkbox" id="allLines"> Include unmarked lines</label></div>
   <div class="row page-controls"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomReset">Fit</button></div>
 </div>
 <div id="viewport" tabindex="0" aria-label="Scrollable prescription viewer"><canvas tabindex="0" id="paper" aria-label="Prescription page. Select region or enter crop coordinates."></canvas></div>
@@ -35,6 +35,7 @@
 </section>
 <section class="panel results-panel"><h2>Results</h2><p id="resultCount" aria-live="polite"></p>
 <p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
+<section id="pageScanArea" hidden><h3>Whole-page scan</h3><p class="note">Read by the AI engine from the whole page. Names and doses are unverified and "Use" is general information, not medical advice — check everything against the prescription and your pharmacist.</p><div id="pageScan"></div></section>
 <div id="cards"></div>
 <section id="unmatchedArea" hidden>
 <button id="toggleRegions" aria-controls="unmatched" aria-expanded="false">Medicine Lines to Review</button>

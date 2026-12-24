@@ -112,6 +112,8 @@ class Workspace:
                 if payload.get("context"):
                     row["context_readings"]=self.instructions(payload["context"])
                 return row
+            if path=="/api/scan-page":
+                return self.scan_page(value)
             if path=="/api/recognize":
                 return self.app.pipeline.read_region(value,"handwriting_demo")
             if path=="/api/detect":
@@ -177,6 +179,26 @@ class Workspace:
             except (ValueError, RuntimeError, OSError):
                 item["error"]="Check this line manually"
         return evidence
+
+    def scan_page(self,value):
+        """Read the whole page at once and resolve each medicine name.
+
+        For dense clinic forms the per-region detector mis-splits (grabbing the
+        header or a block instead of each drug line), so this asks the vision
+        engine for the full medicine list and runs each name through the same
+        catalog resolver the region reader uses. Every reading stays unverified.
+        """
+        reader=self.app.recognizer
+        if not hasattr(reader,"extract_medicines"):
+            raise ValueError("Whole-page scan needs the vision engine. Start the app with --vision.")
+        medicines=[]
+        for med in reader.extract_medicines(value):
+            row=catalog.resolve(self.app.store,self.app.matcher,med["name"])
+            info=row.get("information") or (self.app.store.lookup_information(row["candidate"]) if row.get("candidate") else None)
+            medicines.append({**med,"status":row["status"],"candidate":row.get("candidate"),
+                              "generic_name":(info or {}).get("generic_name")})
+        return {"medicines":medicines,"review_required":True,
+                "versions":dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness())}
 
     def read(self,value,pdf,im=None, *, name_only=False, alternatives=False):
         if im is not None and pages.lacks_strokes(im):

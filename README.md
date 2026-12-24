@@ -60,6 +60,70 @@ To install and test the expanded export alongside the original checkpoint:
 
 The installer accepts the original `medicine_ocr_best/` layout and the expanded `model/` or `best_model/` layout, including BART vocabulary/merges and safetensors shards. It validates paths and required files before an atomic replacement. Replacing an existing incomplete directory requires `--force`; use a new candidate destination to preserve the original model. Medical information remains an independent local database lookup.
 
+## Run it on any machine, free (one command)
+
+Anyone can run the accurate reader for free. The Gemini free tier is **per Google account**, so each person uses their **own** free key (never share one) from https://aistudio.google.com/apikey — no card, no GPU.
+
+**Getting the free key** (open [AI Studio API keys](https://aistudio.google.com/apikey), accept the terms with **Continue**, click **Create API key**, then copy it):
+
+![How to get a free Gemini API key](docs/get-free-gemini-key.gif)
+
+```bash
+git clone https://github.com/Harishkumar-47/Prescription_Reader_IS.git
+cd Prescription_Reader_IS && git switch develop
+./setup.sh      # makes the env, downloads the catalog, asks for YOUR free key, launches
+```
+
+`setup.sh` is for vision mode and installs only Pillow, rapidfuzz and numpy (no PyTorch). The steps it runs are spelled out below if you prefer to do them by hand.
+
+## Higher accuracy: hosted vision OCR and the expanded catalog
+
+Two independent changes raise end-to-end "find the medicine" accuracy. Use either or both.
+
+**1. Vision OCR engine.** The local TrOCR checkpoint is weak on real doctor handwriting. A modern hosted vision model reads it far better, needs no GPU or local weights, and runs on any machine. It is a drop-in for the recognizer, so the detector, matcher, catalog and UI are unchanged. It is **off by default** because, unlike every other engine here, it **sends the cropped region to a third-party API**. Do not enable it for prescriptions whose patient details must stay on the machine. See [sources](docs/sources.md) for the data-handling note.
+
+```bash
+# FREE — Google AI Studio key (https://aistudio.google.com/apikey), no card, no GPU.
+export PRESCRIPTION_VISION_PROVIDER=gemini GEMINI_API_KEY=...
+.venv/bin/python app.py --vision                       # or PRESCRIPTION_VISION_OCR=1
+# If the default model id errors, pass the current flash model from AI Studio:
+.venv/bin/python app.py --vision --vision-model gemini-3.5-flash-lite
+
+# Anthropic (paid). Any vision-capable model id works.
+export PRESCRIPTION_VISION_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-...
+.venv/bin/python app.py --vision --vision-model claude-opus-5-6
+
+# Any other OpenAI-compatible endpoint (another vendor, or a local gateway).
+export PRESCRIPTION_VISION_PROVIDER=openai OPENAI_API_KEY=... OPENAI_BASE_URL=https://...
+.venv/bin/python app.py --vision --vision-model gpt-4o
+```
+
+The free Gemini tier has rate limits (check [the pricing page](https://ai.google.dev/pricing)); for a few prescriptions at a time they are generous.
+
+The reading is still an unconfirmed possibility, reviewed exactly like a local reading. No clinical claim is made.
+
+**Find all medicines (whole-page scan).** With the vision engine on, the **Find all medicines (AI)** button reads the *entire page at once* and returns the medicine list, instead of detecting and reading one region at a time. Dense clinic forms and multi-prescription daybook pages defeat the region detector (it boxes the header or a whole block instead of each drug line), so the per-region flow matches nothing; reading the page as a whole recovers every name the way a person scanning the sheet would. Each extracted name is run through the same catalog resolver, so matches show the generic and a price link; unmatched names (for example non-Indian brands) are still listed with their written dose. Every line stays an unverified reading to check against the page. One API call per page.
+
+**2. Expanded medicine catalog.** The curated `data/medicines.csv` holds only ~80 names, so most real medicines abstain even when read correctly. `scripts/expand_catalog.py` downloads the MIT-licensed [Indian Medicine Dataset](https://github.com/junioralive/Indian-Medicine-Dataset) (~250,000 products) and writes `data/india_medicines.csv` (git-ignored). On the next start `app.py` merges it with the curated list (curated entries win on a name clash). Only names and a clean single-salt alias are kept; strengths, prices and all clinical fields are dropped. A name match stays a possibility to confirm.
+
+```bash
+.venv/bin/python scripts/expand_catalog.py   # ~250k names; restart the app
+```
+
+## Measure accuracy on 20 real crops
+
+`scripts/get_sample_prescriptions.py` builds a 20-image labelled set from the public Kaggle handwriting dataset (needs `requirements-data.txt` and a Kaggle token; images are git-ignored and not redistributed here). `scripts/evaluate_samples.py` then runs the active engine over them and reports read-exact, matched and mismatched rates.
+
+```bash
+.venv/bin/python scripts/get_sample_prescriptions.py
+PRESCRIPTION_VISION_PROVIDER=gemini GEMINI_API_KEY=... \
+  .venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --output outputs/samples.json
+# score a local TrOCR checkpoint instead:
+.venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --model-dir models/epoch3
+```
+
+Matching and lookup use the merged catalog but never run during the raw reading, so a large name list cannot inflate the read-exact rate.
+
 ## Private history and administration
 
 Use /account to register or sign in before reading if you want to opt into text history. Leaving the reader clears unsaved work. /history lists the owner's saved items and corrections. Delete a record to remove its items and correction history. The local /doctors directory never lists patient records. Old prediction images and records remain on disk. Public review and training-export endpoints are disabled. No history or correction grants training permission.
