@@ -407,6 +407,7 @@ function renderPageScan(meds){
     el(card,"strong",[m.name,m.strength].filter(Boolean).join(" ")+(m.uncertain?" · uncertain reading":""));
     const sub=[m.form,m.frequency].filter(Boolean).join(" · ");
     if(sub)el(card,"p",sub);
+    if(m.use)el(card,"p","Use · "+m.use);
     if(m.generic_name)el(card,"p","Generic · "+m.generic_name);
     el(card,"p",m.candidate?"Catalog match · "+m.candidate+" (verify strength and form)":"Not in the catalog — verify the name with the pharmacist.","muted");
     link(card,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam");

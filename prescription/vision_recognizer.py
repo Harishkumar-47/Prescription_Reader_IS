@@ -52,10 +52,13 @@ EXTRACT_PROMPT = (
     "fence. Each element is an object with these string keys: \"name\" (the drug or "
     "brand name as written), \"strength\" (e.g. \"50mg\", or \"\" if none), \"form\" "
     "(tablet, capsule, syrup, injection, etc., or \"\"), \"frequency\" (the dosing "
-    "schedule as written, e.g. \"1-0-1 after food\", or \"\"), and \"uncertain\" "
-    "(true if the name is only partly legible). Transcribe exactly what is written; "
-    "keep original spelling. Do NOT invent medicines, strengths or doses that are not "
-    "on the page. If nothing is legibly a medicine, reply with []."
+    "schedule as written, e.g. \"1-0-1 after food\", or \"\"), \"uncertain\" "
+    "(true if the name is only partly legible), and \"use\" (a short general "
+    "description of what this medicine is commonly for, e.g. \"NSAID painkiller\" "
+    "or \"acid reducer (PPI)\"; empty string if you are not confident). Transcribe "
+    "name, strength, form and frequency exactly as written; keep original spelling; "
+    "do NOT invent medicines, strengths or doses that are not on the page. If nothing "
+    "is legibly a medicine, reply with []."
 )
 # Long edge sent to the model. The models downscale anyway; capping here keeps
 # the request small and the token cost predictable without losing legibility.
@@ -106,7 +109,7 @@ class VisionRecognizer:
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         b64 = base64.b64encode(buffer.getvalue()).decode()
-        raw = self._transcribe(b64, "image/png", prompt=EXTRACT_PROMPT, max_tokens=1500)
+        raw = self._transcribe(b64, "image/png", prompt=EXTRACT_PROMPT, max_tokens=2000)
         return self._parse_medicines(raw)
 
     @staticmethod
@@ -133,6 +136,7 @@ class VisionRecognizer:
                 "form": str(item.get("form", "")).strip()[:40],
                 "frequency": str(item.get("frequency", "")).strip()[:80],
                 "uncertain": item.get("uncertain") is True,
+                "use": str(item.get("use", "")).strip()[:160],
             })
         return out
 
