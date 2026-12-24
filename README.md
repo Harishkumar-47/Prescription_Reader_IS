@@ -64,6 +64,10 @@ The installer accepts the original `medicine_ocr_best/` layout and the expanded 
 
 Anyone can run the accurate reader for free. The Gemini free tier is **per Google account**, so each person uses their **own** free key (never share one) from https://aistudio.google.com/apikey — no card, no GPU.
 
+**Getting the free key** (open [AI Studio API keys](https://aistudio.google.com/apikey), accept the terms with **Continue**, click **Create API key**, then copy it):
+
+![How to get a free Gemini API key](docs/get-free-gemini-key.gif)
+
 ```bash
 git clone https://github.com/Harishkumar-47/Prescription_Reader_IS.git
 cd Prescription_Reader_IS && git switch develop
