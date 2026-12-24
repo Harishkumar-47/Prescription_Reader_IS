@@ -378,7 +378,12 @@ $("read").onclick=()=>work(async signal=>{
   excluded=excluded.filter(r=>r.page!==item.page||!overlaps(r.box,item.box));
   items.push(item);
   if(!medicineEvidence(item))$("unmatched").hidden=false;
-  active=item;show(index);cards();msg(item.reason==="insufficient image detail"?"Unclear crop. Select a line with visible handwriting.":"Check the new reading.");
+  active=item;show(index);cards();
+  if(needsRetry(item)){
+    scanning=signal;
+    await retryUncertain([item],signal);
+  }
+  msg(item.reason==="insufficient image detail"?"Unclear crop. Select a line with visible handwriting.":"Check the new reading.");
 });
 $("analyze").onclick=()=>analyze();
 $("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
@@ -417,6 +422,9 @@ function analyze(scope=null){return work(async signal=>{
       }
     }catch(e){signal.throwIfAborted();errors++;last=e.message}
   }
+  const pending=items.filter(row=>needsRetry(row)&&
+    (!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box))));
+  await retryUncertain(pending,signal);
   const nearby=items.filter(row=>(!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box)))&&
     row.box?.context?.length&&!row.context_readings&&!row.error);
   if(nearby.length&&$("deferContext").checked){
@@ -473,7 +481,15 @@ function secondaryRole(row){
   if(/^(?:after food|before food|empty stomach|twice weekly|daily|for \d+ (?:days?|weeks?|months?))$/i.test(text))return "Possible instructions";
   return "";
 }
+function retryReference(row){
+  if(row.correction||row.selection||row.product||row.candidate||row.suggestion||
+     row.options?.length||row.related_reference||row.candidates?.length||
+     !row.comparison?.comparable||row.comparison.names?.length!==1)return null;
+  return row.comparison.names[0];
+}
 function singleAlternative(row){
+  const retry=retryReference(row);
+  if(retry&&!retry.example)return retry;
   if(row.correction||row.selection||row.candidate||row.suggestion||row.related_reference||
      row.product||row.options?.length||row.candidates?.length!==1||secondaryRole(row))return null;
   const only=row.candidates[0];
@@ -504,7 +520,7 @@ function cards(){
   const failed=groups.filter(({item})=>item.error&&item.reason!=="insufficient image detail").length;
   $("resultCount").textContent=groups.length?
     [groups.length-other-pending+" with medicine suggestions",pending+" to review",...(failed?[failed+" failed"]:[])].join(" · "):"";
-  if(pending===groups.length-other&&pending&&!reviewToggled)$("unmatched").hidden=false;
+  if(pending&&!reviewToggled&&(pending===groups.length-other||items.some(retryReference)))$("unmatched").hidden=false;
   const spellings=groups.filter(({item})=>!medicineEvidence(item)&&item.suggestion).length;
   $("toggleRegions").textContent="Medicine Lines to Review ("+pending+")"+
     (spellings?" · "+spellings+" spelling suggestion"+(spellings===1?"":"s"):"");
@@ -526,14 +542,16 @@ function cards(){
       el(b,"span","Open to inspect or recrop.");
       return;
     }
-    el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":row.status));
-    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(row.reason==="insufficient image detail"?"Unclear crop":row.error?"Reading failed":row.candidates?.length?"Possible · "+row.candidates[0].name:"Review region "+(n+1)));
+    const retry=retryReference(row);
+    el(b,"em","Item "+(n+1)+" · Page "+row.page+" · "+(row.correction?"User correction · review required":retry?"Second reading · needs review":row.status));
+    el(b,"strong",row.kind==="schedule"?"Timing marks · check association":row.correction||row.candidate||relatedLabel(row)||(spellingPreview(row)?"Possible spelling · "+row.suggestion:"")||(retry?"Possible · "+retry.name:row.reason==="insufficient image detail"?"Unclear crop":row.error?"Reading failed":row.candidates?.length?"Possible · "+row.candidates[0].name:"Review region "+(n+1)));
     const pair=el(b,"span","","crop-pair");
     preview(pair,row);
     if(row.source==="manual"||matched||row.box?.word)el(pair,"span",row.raw_text?"Original · "+row.raw_text:row.error&&row.reason!=="insufficient image detail"?"Read unavailable":"Unclear handwriting");
     for(const c of row.candidates||[])if(c.explanation)el(b,"span",c.explanation);
+    if(row.retryError)el(b,"span","Second reading failed · "+row.retryError);
     if(row.comparison)el(b,"span","Contrast copy · "+(row.comparison.raw||"Unclear"));
-    for(const c of row.comparison?.names||[])el(b,"span","Compare spelling · "+c.name);
+    if(!retry)for(const c of row.comparison?.names||[])el(b,"span","Possible name from second reading · "+c.name+" · unconfirmed");
     const fragment=uncertainWord(row,session?.names||[]);
     if(fragment&&!secondaryRole(row))el(b,"span","Check spelling · "+fragment.name+" · unclear ending “"+fragment.suffix+"”");
     const form=observedForms(row);
@@ -551,7 +569,7 @@ function cards(){
       el(b,"span",fields.length?"Check nearby text · "+fields.join(" · "):"Instructions unclear · open to check original");
     }
     const alternative=singleAlternative(row);
-    if(alternative)el(b,"span","Alternate reading · "+alternative.evidence+" · spelling and formulation unconfirmed");
+    if(alternative&&!retry)el(b,"span","Alternate reading · "+alternative.evidence+" · spelling and formulation unconfirmed");
     const alternatives=(row.candidates||[]).filter(c=>!c.explanation&&c!==alternative).map(c=>c.name).filter(name=>name!==row.candidate&&name!==row.suggestion&&name!==row.related_reference?.name);
     if(alternatives.length)el(b,"span","Other possible names · "+alternatives.join(", "));
     if(!matched){
@@ -563,7 +581,9 @@ function cards(){
           el(b,"span","Open to inspect the unverified text");
         }
       }
-      if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
+      if(retry)el(b,"span","Alternative OCR · "+retry.evidence+" · identity unconfirmed");
+      else if(row.comparison)el(b,"span",row.comparison.names.length?"Several possibilities. Open to compare.":"Unresolved after rechecking. Try a tighter crop or consult the prescriber or pharmacist.");
+      else if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
       else if(row.reason==="insufficient image detail")el(b,"span",unclear);
       else if(row.reason==="reading reached token limit")el(b,"span","Incomplete reading. Select one shorter line and retry.");
       else if(row.error)el(b,"span",row.error);
@@ -674,16 +694,68 @@ function uncertainWord(row,names){
   if(name)return {name,suffix:parts[2]};
 }
 
+function needsRetry(row){
+  // A second rendering cannot resolve a verifier conflict or missing digits.
+  return !!(row.box&&!row.comparison&&!row.error&&!row.correction&&!row.selection&&
+    !row.kind&&!row.suggestion&&!secondaryRole(row)&&!medicineEvidence(row)&&
+    row.status!=="unsupported"&&row.versions?.catalog&&
+    (row.word_count===1||row.name_only||row.source==="manual"&&row.word_count==null)&&
+    comparableReadings(row,row)&&/[a-z]{2}/i.test(row.raw_text));
+}
+
+async function retryUncertain(rows,signal){
+  for(const [i,row] of rows.entries()){
+    signal.throwIfAborted();
+    if(!items.includes(row))continue;
+    msg("Rechecking unclear handwriting and searching the local catalog · "+(i+1)+" of "+rows.length);
+    try{
+      await secondReading(row,signal);
+    }catch(error){
+      signal.throwIfAborted();
+      row.retryError=error.message;
+    }
+    cards();
+  }
+}
+
+async function secondReading(row,signal){
+  const crop=cropCanvas(pages[row.page-1].c,row.box.word||row.box);
+  const second=await api("/api/read",{image:cropPayload(contrastCrop(crop)),single_entry:true,
+    name_only:true,alternatives:true},signal);
+  signal.throwIfAborted();
+  if(!items.includes(row))return;
+  if(second.error)throw Error(second.error);
+  const names=comparisonNames(row,second);
+  row.comparison={raw:second.raw_text,comparable:comparableReadings(row,second),names};
+  row.retryError=null;
+  // Only bibliographic links for exact brand spellings. No variant, price
+  // or prescribing information may be inferred from the name alone.
+  const candidate=retryReference(row);
+  if(candidate&&!candidate.info&&!candidate.example){
+    try{
+      const result=await api("/api/catalog-prefix",{prefix:candidate.name,evidence:row.raw_text},signal);
+      signal.throwIfAborted();
+      if(!items.includes(row))return;
+      const sources=new Map();
+      for(const match of result.matches){
+        const identity=match.example?.identity, source=match.example?.sources?.identity;
+        if(source?.url&&identity?.brand?.toLowerCase()===candidate.name.toLowerCase())
+          sources.set(source.url,{url:source.url,publisher:source.publisher,retrieved:source.retrieved});
+      }
+      candidate.identitySources=[...sources.values()];
+    }catch(error){
+      signal.throwIfAborted();
+      candidate.sourceError=true;
+    }
+  }
+}
+
 function compareCrop(row,n){
   $("detail").close();
   return work(async signal=>{
-    const crop=cropCanvas(pages[row.page-1].c,row.box.word||row.box);
     msg("Comparing handwriting on a higher-contrast copy…");
-    const second=await api("/api/read",{image:cropPayload(contrastCrop(crop)),single_entry:true,
-      name_only:true,alternatives:true},signal);
-    signal.throwIfAborted();
+    await secondReading(row,signal);
     if(!items.includes(row))return;
-    row.comparison={raw:second.raw_text,comparable:comparableReadings(row,second),names:comparisonNames(row,second)};
     msg("Compare both readings with the original. No product selected.");
     details(row,n);
   });
@@ -698,17 +770,21 @@ function details(row,n,view=null,reading=false){
   preview(evidence,row);
   if(row.comparison){
     el(evidence,"p","Contrast copy · "+(row.comparison.raw||"Unreadable"));
-    for(const c of row.comparison.names)el(evidence,"p","This may read "+c.name+" because another decoding of the crop produced that spelling. Check every letter and the formulation.");
-  }else if(!reading&&!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!medicineEvidence(row)&&
+    for(const c of row.comparison.names){
+      el(evidence,"p","This may read "+c.name+" because a second decoding produced that spelling. The identity and formulation remain uncertain.");
+      if(!view)button(evidence,"View reference · "+c.name,()=>details(row,n,c));
+    }
+    if(!row.comparison.names.length&&!medicineEvidence(row))el(evidence,"p","No reliable match after two readings. Try a tighter crop or check with the prescriber or pharmacist.");
+  }else if(!reading&&!view&&row.box&&!row.error&&!row.correction&&!row.selection&&!row.kind&&
             !secondaryRole(row)&&!row.versions?.models?.secondary&&row.status!=="unsupported"){
-    button(evidence,"Try a second reading",()=>compareCrop(row,n));
+    button(evidence,"Recheck handwriting",()=>compareCrop(row,n));
   }
   const fragment=uncertainWord(row,session?.names||[]);
   if(fragment&&!secondaryRole(row)){
-    el(evidence,"p","The letters match the catalog spelling "+fragment.name+". The ending “"+fragment.suffix+"” is unclear. Check the complete name, strength and unit before correcting.");
+    el(evidence,"p","The letters match the catalog spelling "+fragment.name+". The ending “"+fragment.suffix+"” is unclear. The strength and unit are unresolved.");
   }
   if(row.box?.word){
-    if(row.box.partial_name&&!row.correction)el(evidence,"p","Only part of this line was read. Check the suffix, form and strength. Enter the full transcription before choosing a product.");
+    if(row.box.partial_name&&!row.correction)el(evidence,"p","Only part of this line was read. Read the whole entry to check the suffix, form and strength.");
     el(evidence,"strong","Word sent to the reader");
     preview(evidence,{page:row.page,box:row.box.word});
     if(row.box.context?.length&&!row.context_readings){
@@ -736,7 +812,7 @@ function details(row,n,view=null,reading=false){
     }
   }
   if(timing(row))el(evidence,"p",timing(row));
-  if(alternative)el(evidence,"p","Alternate reading · "+alternative.evidence+". Compare the spelling with the original. This possible name is unconfirmed.");
+  if(alternative&&!row.comparison)el(evidence,"p","Alternate reading · "+alternative.evidence+". Compare the spelling with the original. This possible name is unconfirmed.");
   if(view?.evidence && view.evidence!==row.raw_text)el(evidence,"p","Alternative OCR · "+view.evidence);
   if(row.secondary)el(evidence,"p","Second reading · "+(row.check_method||"")+" · "+row.secondary);
   if(row.pdf_check)el(evidence,"p","PDF text · "+row.pdf_check);
@@ -766,7 +842,7 @@ function details(row,n,view=null,reading=false){
     const info=record?record.clinical:reference?.example?{}:(reference?.information||primaryInfo||{});
     el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
     if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
-    if(view||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
+    if(view||alternative||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
     if(info.scope)el(f,"p",info.scope);
     const missing=[];
     for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
@@ -781,6 +857,13 @@ function details(row,n,view=null,reading=false){
     if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
     for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
     el(f,"h3","Sources");
+    const possible=view||alternative;
+    if(possible?.sourceError)el(f,"p","Catalog source lookup unavailable.");
+    if(possible?.identitySources?.length){
+      el(f,"p","Catalog spelling only. The listed product and strength are unconfirmed.");
+      for(const source of possible.identitySources)
+        link(f,source.url,possible.name+" · "+source.publisher+" · retrieved "+source.retrieved);
+    }
     const seen=new Set();
     for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
     for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
@@ -833,28 +916,30 @@ function details(row,n,view=null,reading=false){
     }
   }
   if(view)button(f,"Back to this reading",()=>details(row,n));
-  else if(!secondaryRole(row)&&row.kind!=="schedule"&&!row.product){
-    el(f,"h3","Search by the letters you can read");
-    const letters=field(f,"First letters");letters.maxLength=30;
+  const tools=el(f,"details","","optional-tools");
+  el(tools,"summary","Optional review tools");
+  if(!view&&!secondaryRole(row)&&row.kind!=="schedule"&&!row.product){
+    el(tools,"h3","Browse the catalog");
+    const letters=field(tools,"First letters");letters.maxLength=30;
     if(row.comparison?.raw){
       const word=row.comparison.raw.match(/^[A-Za-z]{4,}(?=\s|$)/)?.[0];
-      if(word)button(f,"Use visible letters · "+word,()=>{
+      if(word)button(tools,"Use visible letters · "+word,()=>{
         letters.value=word;
         letters.focus();
         el(matches,"p","Only the letters were copied. Check every digit on the original before choosing a variant.");
       });
     }
     if(row.candidates?.length&&!secondaryRole(row)){
-      button(f,"See more",()=>{
+      button(tools,"See more",()=>{
         letters.value=row.candidates[0].name.slice(0,2);
         letters.focus();
         search.onclick();
       });
     }
     const forms=row.correction?[]:observedForms(row);
-    el(f,"p","Search respects the written strength and form. Correct any reading errors first.");
-    const matches=el(f,"div");
-    const search=button(f,"Search catalog",async()=>{
+    el(tools,"p","Search respects the written strength and form.");
+    const matches=el(tools,"div");
+    const search=button(tools,"Search catalog",async()=>{
       matches.replaceChildren();
       const result=await lookup("/api/catalog-prefix",{prefix:letters.value,form:forms.length===1?forms[0]:"",evidence:row.correction||row.raw_text||""});
       if(!result)return;
@@ -894,26 +979,26 @@ function details(row,n,view=null,reading=false){
       for(const line of observations(row.user_instruction))el(f,"p",line);
     }
   }
-  const fix=field(f,"Correct transcription","text",row.correction||"");
-  fix.setAttribute("list","options");const list=el(f,"datalist");list.id="options";
+  const fix=field(tools,"Correct transcription","text",row.correction||"");
+  fix.setAttribute("list","options");const list=el(tools,"datalist");list.id="options";
   for(const name of session?.names||[])el(list,"option").value=name;
   if(row.suggestion&&row.proposed_text){
     for(const edit of row.spelling_edits||[]){
       const change=edit.operation==="delete"?"remove "+edit.before:
         edit.operation==="insert"?"insert "+edit.after:edit.before+" → "+edit.after;
-      el(f,"p","Possible edit at character "+edit.position+" · "+change);
+      el(tools,"p","Possible edit at character "+edit.position+" · "+change);
     }
-    el(f,"p","Similar spelling only. Compare the original crop before correcting.");
-    button(f,"Copy spelling · "+row.suggestion,()=>{
+
+    button(tools,"Copy spelling · "+row.suggestion,()=>{
       fix.value=row.proposed_text;fix.oninput();fix.focus();
     });
   }
   if(!row.correction&&!row.selection)for(const c of row.comparison?.names||[]){
-    button(f,"Compare spelling · "+c.name,()=>{fix.value=c.name;fix.oninput();fix.focus()});
+    button(tools,"Compare spelling · "+c.name,()=>{fix.value=c.name;fix.oninput();fix.focus()});
   }
   fix.maxLength=100;
   fix.oninput=()=>{row.lookup=null;feedback.textContent=""};
-  button(f,"Confirm my correction",async()=>{
+  button(tools,"Confirm my correction",async()=>{
     const text=fix.value.trim();
     if(text.length>100){feedback.textContent="Use a shorter transcription.";return}
     if(!text){feedback.textContent="Enter the spelling you checked.";return}
@@ -930,6 +1015,7 @@ function details(row,n,view=null,reading=false){
       if(candidate.explanation)el(f,"p",candidate.explanation);
       button(f,"View "+candidate.name,()=>details(row,n,candidate));
       if(candidate.method==="partial")button(f,"Compare spelling · "+candidate.name,()=>{
+        tools.open=true;
         fix.value=row.raw_text.replace(/[a-z?]+(?:…|[.]{2,}|[?][a-z]*)/i,candidate.name);
         fix.oninput();fix.focus();
       });

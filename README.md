@@ -360,7 +360,9 @@ resume, artifact checks, and seeded page sampling.
 
 ### Review rehearsal
 
-See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. For a difficult unmatched crop, open the card and choose **Try a second reading**. The reader compares a padded contrast copy using the same local checkpoint. This costs another inference. It does not fill in strengths, change the original OCR or select a product. Copy a spelling into the correction field only after checking the handwriting. Confirming a correction and choosing an exact product remain separate actions.
+See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. The reader automatically rechecks eligible unresolved single-name crops after the first pass. It compares a padded contrast copy with three-beam decoding and searches the local catalog. The original remains visible. This costs another inference per eligible crop. **Recheck handwriting** is also available on a result that looks wrong. Cancel stops the queue and keeps completed readings.
+
+A second reading from the same checkpoint is correlated evidence. A catalog spelling is only a possibility. A conflict, an unreadable number, a token limit or an unavailable model cannot be repaired by a web search. No image or OCR text is sent to an external search engine. The drawer links to available sources. **Optional review tools** contains manual correction and catalog browsing. Neither is required for rechecking. No product is selected automatically and there is no calibrated identity percentage.
 
 ### Reviewing long lists on a CPU
 

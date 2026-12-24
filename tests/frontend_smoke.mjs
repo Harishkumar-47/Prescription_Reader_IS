@@ -120,8 +120,9 @@ assert.equal(separate([rows[2],{...marks,page:2}]).length,2);
 vm.runInContext('items=[{page:1,status:"needs review",raw_text:"Tab. Crocinn 650 mg",fields:{},suggestion:"Crocin",proposed_text:"Tab. Crocin 650 mg"}];cards();details(items[0],0)',ctx);
 assert.ok(nodes.unmatched.children[0].children.some(c=>c.textContent.includes("Similar spelling · Crocin")));
 assert.match(nodes.toggleRegions.textContent,/1 spelling suggestion/);
-await nodes.facts.children.find(c=>c.textContent==="Copy spelling · Crocin").onclick();
-assert.equal(nodes.facts.children.find(c=>c.textContent==="Correct transcription").children[0].value,"Tab. Crocin 650 mg");
+const optionalTools=()=>nodes.facts.children.find(c=>c.className==="optional-tools").children;
+await optionalTools().find(c=>c.textContent==="Copy spelling · Crocin").onclick();
+assert.equal(optionalTools().find(c=>c.textContent==="Correct transcription").children[0].value,"Tab. Crocin 650 mg");
 assert.equal(vm.runInContext("items[0].raw_text",ctx),"Tab. Crocinn 650 mg");
 assert.equal(vm.runInContext("items[0].correction",ctx),undefined);
 console.log("Spelling review keeps evidence and waits for confirmation");
@@ -198,7 +199,7 @@ assert.equal(nodes.cards.children.length,1);
 assert.match(nodes.title.textContent,/Possible spelling · Amlodipine/);
 assert.ok(nodes.cards.children[0].children.some(x=>x.textContent.includes("morning 1")));
 assert.ok(nodes.facts.children.some(x=>x.textContent==="Example effect"));
-assert.ok(nodes.facts.children.some(x=>x.textContent.includes("insert l")));
+assert.ok(optionalTools().some(x=>x.textContent.includes("insert l")));
 assert.equal(vm.runInContext("reviewGroups(items).filter(saveable).length",ctx),0);
 ctx.fetch=async(url,options)=>{
   assert.equal(url,"/api/context");
@@ -252,14 +253,14 @@ assert.ok(!alternateDetails.some(text=>text.includes("Primary-only use")||text.i
 
 vm.runInContext(`items=[{page:1,fields:{form:["Cap"]},raw_text:"K",status:"catalog match unavailable"}];
   details(items[0],0)`,ctx);
-nodes.facts.children.find(child=>child.textContent==="First letters").children[0].value="K";
+optionalTools().find(child=>child.textContent==="First letters").children[0].value="K";
 ctx.fetch=async(url,options)=>{
   assert.equal(url,"/api/catalog-prefix");
   assert.deepEqual(JSON.parse(options.body),{prefix:"K",form:"Cap",evidence:"K"});
   return {ok:true,json:async()=>({matches:[{name:"Example catalog result",info:{uses:"Sourced example"}}],total:1})};
 };
-await nodes.facts.children.find(child=>child.textContent==="Search catalog").onclick();
-await nodes.facts.children.flatMap(child=>child.children).find(child=>child.textContent==="Example catalog result").onclick();
+await optionalTools().find(child=>child.textContent==="Search catalog").onclick();
+await optionalTools().flatMap(child=>child.children).find(child=>child.textContent==="Example catalog result").onclick();
 assert.ok(nodes.facts.children.some(child=>child.textContent==="Sourced example"));
 assert.equal(vm.runInContext("items[0].selection",ctx),undefined);
 assert.equal(vm.runInContext("items[0].candidate",ctx),undefined);
@@ -369,4 +370,63 @@ assert.equal(compare(first,{...second,reason:"crop disagreement"}),false);
 for(const raw_text of ["Dolo 6mg","Dolo 500","Dolo 5XR","Dolo 5.0","Dolo 650+2","Dolo 6ml"])
   assert.equal(hint({raw_text},["Dolo"]),undefined);
 console.log("Unclear suffix stays unresolved");
+}
+
+{
+  const base={raw_text:"Ace",reason:"short name ambiguous",status:"needs review",box:ctx.box,
+    source:"manual",word_count:1,fields:{},versions:{catalog:"current",models},page:1};
+  const allowed=vm.runInContext("needsRetry",ctx);
+  assert.ok(allowed(base));
+  for(const change of [{word_count:2},{raw_text:"Ace 650"},{raw_text:""},
+    {reason:"crop disagreement"},{reason:"reading reached token limit"},{error:"missing model"},
+    {status:"unsupported"},{fields:{form:["tablet"]}},{candidate:"Test"},{kind:"schedule"},
+    {versions:{catalog:"v",models:{...models,secondary:{}}}}]){
+    assert.equal(allowed({...base,...change}),false);
+  }
+  document.createElement=()=>Object.assign(new Node(),{
+    getContext:()=>({drawImage(){},fillRect(){},getImageData:()=>({data:new Uint8ClampedArray(70*32*4)}),putImageData(){}}),
+    toDataURL:()=>"data:image/jpeg;base64,fixture"
+  });
+  ctx.original=base;
+  let count=0;
+  ctx.fetch=async(url,options)=>{
+    assert.equal(url,"/api/read");
+    const payload=JSON.parse(options.body);
+    assert.ok(payload.alternatives&&payload.name_only&&payload.single_entry);
+    count++;
+    return {ok:true,json:async()=>({...base,candidates:[{name:"Azee",method:"beam",evidence:"Azee",info:{uses:"Reference only"}}]})};
+  };
+  await vm.runInContext('items=[original];retryUncertain(items.filter(needsRetry),new AbortController().signal)',ctx);
+  assert.equal(count,1);
+  assert.equal(base.raw_text,"Ace");
+  assert.equal(base.correction,undefined);
+  assert.equal(base.selection,undefined);
+  assert.equal(allowed(base),false);
+  assert.equal(base.comparison.names[0].name,"Azee");
+  assert.equal(nodes.unmatched.children[0].children[1].textContent,"Possible · Azee");
+  vm.runInContext("details(original,0)",ctx);
+  assert.ok(nodes.facts.children.some(c=>c.textContent==="Reference only"));
+  assert.ok(!nodes.facts.children.find(c=>c.className==="optional-tools").open);
+  delete base.comparison;
+  ctx.fetch=async(url,options)=>{
+    if(url==="/api/read")return {ok:true,json:async()=>({...base,candidates:[{name:"Azee",evidence:"Azee",method:"beam"}]})};
+    assert.equal(url,"/api/catalog-prefix");
+    assert.equal(JSON.parse(options.body).prefix,"Azee");
+    return {ok:true,json:async()=>({matches:["Azee","AzeePlus"].map(brand=>({example:{
+      identity:{brand},sources:{identity:{publisher:"Source",url:"https://example.org/"+brand}},
+      clinical:{uses:"Do not infer a variant"},prices:[{amount:99}]
+    }}))})};
+  };
+  await vm.runInContext("retryUncertain(items,new AbortController().signal);",ctx);
+  assert.deepEqual(Array.from(base.comparison.names[0].identitySources,s=>s.url),["https://example.org/Azee"]);
+  vm.runInContext("details(original,0)",ctx);
+  assert.ok(nodes.facts.children.some(c=>c.href==="https://example.org/Azee"));
+  assert.ok(!nodes.facts.children.some(c=>c.textContent==="Do not infer a variant"));
+  assert.equal(base.product,undefined);
+  delete base.comparison;
+  ctx.fetch=async()=>({ok:false,json:async()=>({error:"Reader busy"})});
+  await vm.runInContext("retryUncertain(items,new AbortController().signal)",ctx);
+  assert.equal(base.retryError,"Reader busy");
+  assert.equal(base.raw_text,"Ace");
+  console.log("Automatic recheck, preserved original, reference and failure handling passed");
 }

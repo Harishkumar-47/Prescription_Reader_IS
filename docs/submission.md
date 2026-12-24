@@ -248,3 +248,23 @@ with Include unmarked lines when needed. Strong crop overlap can still
 produce wrong letters or a missing product. The local test run passed 312
 Python tests and four subtests. The Node smoke suite also passed after the
 drawer change. No calibration or clinical validation was performed.
+
+## Automatic retry check
+
+The single-crop and page flows now retry eligible unresolved names on a
+padded contrast copy after producing first-pass results. The drawer keeps
+manual tools optional. The second reading cannot select a product.
+For a lone exact alternative without general information, the reader checks
+the local catalog for a matching brand and links only its identity sources.
+A prefix hit alone cannot supply a name, formulation or price.
+
+On the previously inspected 01.png development crop the local epoch3
+checkpoint returned Ace (89.8 s including load) and then Ace with Azee
+among the beam alternatives (35.3 s). The test called the local Python
+dispatch with a NumPy/Pillow reproduction of the browser contrast transform.
+Replaying both results and the actual catalog response in the Node DOM
+harness displayed Possible · Azee and the NPPA identity link, preserved Ace
+and left selection unset. This is one reused case. No accuracy gain or
+calibrated probability can be inferred. The Chrome extension timed out and
+local browser sockets were unavailable, so the updated Playwright scenario
+has not run. The Node suite and 28 focused Python tests passed.

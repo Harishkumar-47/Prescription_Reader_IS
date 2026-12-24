@@ -212,6 +212,7 @@ test('mock OCR, real local correction and explicit product choice',async({page})
   const card=page.locator('.card').first();
   await card.click();
   const correct=async text=>{
+    await page.locator(".optional-tools summary").click();
     await page.locator('input[list=options]').fill(text);
     await page.getByRole('button',{name:'Confirm my correction'}).click();
   };
@@ -297,7 +298,7 @@ test('real single crop and confirmed variant on desktop and mobile',async({page}
   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBeTruthy();
 });
 
-test('controlled contrast reading preserves evidence until manual review',async({page})=>{
+test('automated contrast reading shows reference without requesting the name',async({page})=>{
   test.skip(real,'Mocked OCR only');
   await page.route('**/api/read',route=>{
     const {alternatives}=route.request().postDataJSON();
@@ -310,11 +311,12 @@ test('controlled contrast reading preserves evidence until manual review',async(
   await page.locator('#single').click();
   await expect(page.locator('#message')).toContainText('new reading');
   await page.locator('.card').click();
-  await page.getByRole('button',{name:'Try a second reading'}).click();
+  await expect(page.locator('input[list=options]')).toBeHidden();
   await expect(page.locator('#facts')).toContainText('This may read Azee');
   await expect(page.locator('#facts')).toContainText('Contrast copy · Ace');
-  await page.getByRole('button',{name:'Compare spelling · Azee',exact:true}).click();
-  await expect(page.locator('input[list=options]')).toHaveValue('Azee');
+  await page.getByRole('button',{name:'View reference · Azee'}).click();
+  await expect(page.locator('#title')).toContainText('Review Azee');
+  await expect(page.locator('input[list=options]')).toHaveValue('');
   await expect(page.locator('.card')).toContainText('Original · Ace');
   await expect(page.locator('.card')).not.toContainText('Your choice');
 });
