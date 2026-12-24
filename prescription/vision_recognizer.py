@@ -16,8 +16,9 @@ Providers (set ``PRESCRIPTION_VISION_PROVIDER``):
   gemini               FREE: a Google AI Studio key (https://aistudio.google.com/apikey)
                        has a no-cost tier. needs GEMINI_API_KEY. Strong on
                        handwriting, no card, no GPU. Default model
-                       ``gemini-flash-latest``; set --vision-model to the
-                       current flash model from AI Studio if that id errors.
+                       ``gemini-3.5-flash-lite`` (fast, non-thinking, good at
+                       OCR; the full flash model reasons and is slow here).
+                       Override with --vision-model if the id changes.
   anthropic (default)  needs ANTHROPIC_API_KEY (paid)
   openai               needs OPENAI_API_KEY, optional OPENAI_BASE_URL
                        (any OpenAI-compatible vision endpoint, e.g. a local
@@ -54,7 +55,7 @@ class VisionRecognizer:
         self.loading = False  # nothing to warm up; keeps app.py's checks happy
 
     def _default_model(self):
-        return {"openai": "gpt-4o", "gemini": "gemini-flash-latest"}.get(self.provider, "claude-sonnet-5-6")
+        return {"openai": "gpt-4o", "gemini": "gemini-3.5-flash-lite"}.get(self.provider, "claude-sonnet-5-6")
 
     def missing_dependencies(self):
         import importlib.util

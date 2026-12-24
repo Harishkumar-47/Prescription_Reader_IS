@@ -71,7 +71,7 @@ Two independent changes raise end-to-end "find the medicine" accuracy. Use eithe
 export PRESCRIPTION_VISION_PROVIDER=gemini GEMINI_API_KEY=...
 .venv/bin/python app.py --vision                       # or PRESCRIPTION_VISION_OCR=1
 # If the default model id errors, pass the current flash model from AI Studio:
-.venv/bin/python app.py --vision --vision-model gemini-2.5-flash
+.venv/bin/python app.py --vision --vision-model gemini-3.5-flash-lite
 
 # Anthropic (paid). Any vision-capable model id works.
 export PRESCRIPTION_VISION_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-...
