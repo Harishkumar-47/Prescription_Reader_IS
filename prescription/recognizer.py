@@ -20,6 +20,29 @@ def reached_limit(sequence, eos, limit=32):
     return len(sequence)>limit and not ends.intersection(sequence[1:])
 
 
+def decode_upload(encoded_image):
+    """Validate a base64 upload and return a white-backed RGB PIL image.
+
+    Shared trust-boundary check for every recognizer (local TrOCR and the
+    optional hosted vision engine), so the same size and format limits apply.
+    """
+    if not isinstance(encoded_image, str) or len(encoded_image) > 12_000_000:
+        raise ValueError("Upload an image smaller than 8 MB.")
+    try:
+        raw = base64.b64decode(encoded_image, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("The image could not be read. Choose another image.") from exc
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    try:
+        with Image.open(io.BytesIO(raw)) as original:
+            if original.width * original.height > 16_000_000:
+                raise ValueError("Choose an image with fewer than 16 million pixels.")
+            rgba = ImageOps.exif_transpose(original).convert("RGBA")
+            return Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
+
+
 class Recognizer:
     def __init__(self, model_path):
         self.model_path = model_path
@@ -61,22 +84,7 @@ class Recognizer:
             raise RuntimeError("Recognition libraries are not installed. Follow the setup instructions in README.md, then restart the app.")
         if not checkpoint_ready(self.model_path):
             raise RuntimeError("The recognition model is not installed. Restore a local checkpoint using README.md, then restart the app.")
-        if not isinstance(encoded_image, str) or len(encoded_image) > 12_000_000:
-            raise ValueError("Upload an image smaller than 8 MB.")
-        try:
-            raw = base64.b64decode(encoded_image, validate=True)
-        except (ValueError, binascii.Error) as exc:
-            raise ValueError("The image could not be read. Choose another image.") from exc
-
-        from PIL import Image, ImageOps, UnidentifiedImageError
-        try:
-            with Image.open(io.BytesIO(raw)) as original:
-                if original.width * original.height > 16_000_000:
-                    raise ValueError("Choose an image with fewer than 16 million pixels.")
-                rgba = ImageOps.exif_transpose(original).convert("RGBA")
-                image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-            raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
+        image = decode_upload(encoded_image)
         prediction,capped=self.predict_images([image],checked=True)[0]
         png = io.BytesIO()
         image.save(png, format="PNG")

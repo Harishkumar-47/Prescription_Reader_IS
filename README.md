@@ -60,6 +60,44 @@ To install and test the expanded export alongside the original checkpoint:
 
 The installer accepts the original `medicine_ocr_best/` layout and the expanded `model/` or `best_model/` layout, including BART vocabulary/merges and safetensors shards. It validates paths and required files before an atomic replacement. Replacing an existing incomplete directory requires `--force`; use a new candidate destination to preserve the original model. Medical information remains an independent local database lookup.
 
+## Higher accuracy: hosted vision OCR and the expanded catalog
+
+Two independent changes raise end-to-end "find the medicine" accuracy. Use either or both.
+
+**1. Vision OCR engine.** The local TrOCR checkpoint is weak on real doctor handwriting. A modern hosted vision model reads it far better, needs no GPU or local weights, and runs on any machine. It is a drop-in for the recognizer, so the detector, matcher, catalog and UI are unchanged. It is **off by default** because, unlike every other engine here, it **sends the cropped region to a third-party API**. Do not enable it for prescriptions whose patient details must stay on the machine. See [sources](docs/sources.md) for the data-handling note.
+
+```bash
+# Anthropic (default). Any vision-capable model id works.
+export ANTHROPIC_API_KEY=sk-...
+.venv/bin/python app.py --vision                       # or PRESCRIPTION_VISION_OCR=1
+.venv/bin/python app.py --vision --vision-model claude-opus-5-6
+
+# Any OpenAI-compatible endpoint (another vendor, or a local gateway).
+export PRESCRIPTION_VISION_PROVIDER=openai OPENAI_API_KEY=... OPENAI_BASE_URL=https://...
+.venv/bin/python app.py --vision --vision-model gpt-4o
+```
+
+The reading is still an unconfirmed possibility, reviewed exactly like a local reading. No clinical claim is made.
+
+**2. Expanded medicine catalog.** The curated `data/medicines.csv` holds only ~80 names, so most real medicines abstain even when read correctly. `scripts/expand_catalog.py` downloads the MIT-licensed [Indian Medicine Dataset](https://github.com/junioralive/Indian-Medicine-Dataset) (~250,000 products) and writes `data/india_medicines.csv` (git-ignored). On the next start `app.py` merges it with the curated list (curated entries win on a name clash). Only names and a clean single-salt alias are kept; strengths, prices and all clinical fields are dropped. A name match stays a possibility to confirm.
+
+```bash
+.venv/bin/python scripts/expand_catalog.py   # ~250k names; restart the app
+```
+
+## Measure accuracy on 20 real crops
+
+`scripts/get_sample_prescriptions.py` builds a 20-image labelled set from the public Kaggle handwriting dataset (needs `requirements-data.txt` and a Kaggle token; images are git-ignored and not redistributed here). `scripts/evaluate_samples.py` then runs the active engine over them and reports read-exact, matched and mismatched rates.
+
+```bash
+.venv/bin/python scripts/get_sample_prescriptions.py
+ANTHROPIC_API_KEY=sk-... .venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --output outputs/samples.json
+# score a local TrOCR checkpoint instead:
+.venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --model-dir models/epoch3
+```
+
+Matching and lookup use the merged catalog but never run during the raw reading, so a large name list cannot inflate the read-exact rate.
+
 ## Private history and administration
 
 Use /account to register or sign in before reading if you want to opt into text history. Leaving the reader clears unsaved work. /history lists the owner's saved items and corrections. Delete a record to remove its items and correction history. The local /doctors directory never lists patient records. Old prediction images and records remain on disk. Public review and training-export endpoints are disabled. No history or correction grants training permission.

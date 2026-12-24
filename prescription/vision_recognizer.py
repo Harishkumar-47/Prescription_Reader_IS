@@ -1,0 +1,148 @@
+"""Optional high-accuracy OCR through a hosted vision model.
+
+Drop-in for :class:`prescription.recognizer.Recognizer`: it exposes the same
+``predict(encoded_image) -> (text, png_bytes)`` contract, so the detector,
+matcher, catalog and web UI use it unchanged. A modern vision model reads real
+handwriting far better than the bundled TrOCR checkpoint and needs no GPU or
+local weights, so the reader runs on any machine.
+
+PRIVACY: unlike every other engine here, this one SENDS THE CROP to a
+third-party API. It is therefore off by default and must be turned on
+explicitly with ``--vision`` or ``PRESCRIPTION_VISION_OCR=1``. Nothing is
+uploaded unless this engine is selected. Do not use it for prescriptions whose
+patient details must stay on the machine.
+
+Providers (set ``PRESCRIPTION_VISION_PROVIDER``):
+  anthropic (default)  needs ANTHROPIC_API_KEY
+  openai               needs OPENAI_API_KEY, optional OPENAI_BASE_URL
+                       (any OpenAI-compatible vision endpoint, e.g. a local
+                       server or another vendor's gateway)
+"""
+
+import base64
+import io
+import json
+import os
+import urllib.error
+import urllib.request
+
+from prescription.recognizer import decode_upload
+
+PROMPT = (
+    "This image is a crop from a handwritten medical prescription. It contains "
+    "one medicine name or a short medical phrase. Transcribe exactly the text "
+    "you see, keeping the original spelling, strengths and capitalisation. "
+    "Reply with only that text: no quotes, no labels, no explanation. If no "
+    "text is legible, reply with nothing."
+)
+# Long edge sent to the model. The models downscale anyway; capping here keeps
+# the request small and the token cost predictable without losing legibility.
+MAX_EDGE = 1568
+
+
+class VisionRecognizer:
+    def __init__(self, model=None, provider=None, timeout=60):
+        self.provider = (provider or os.environ.get("PRESCRIPTION_VISION_PROVIDER", "anthropic")).lower()
+        self.model = model or os.environ.get("PRESCRIPTION_VISION_MODEL") or self._default_model()
+        self.timeout = timeout
+        self.model_path = "external"  # surfaced in the UI version panel
+        self.loading = False  # nothing to warm up; keeps app.py's checks happy
+
+    def _default_model(self):
+        return "gpt-4o" if self.provider == "openai" else "claude-sonnet-5-6"
+
+    def missing_dependencies(self):
+        import importlib.util
+        return [name for name in ("PIL",) if importlib.util.find_spec(name) is None]
+
+    def load(self):
+        return None
+
+    def predict(self, encoded_image):
+        image = decode_upload(encoded_image)
+        if max(image.size) > MAX_EDGE:
+            scale = MAX_EDGE / max(image.size)
+            image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        png = buffer.getvalue()
+        text = self._transcribe(base64.b64encode(png).decode(), "image/png")
+        # The pipeline stores a PNG of exactly what was read, as TrOCR does.
+        return text, png
+
+    def _transcribe(self, b64, media_type):
+        if self.provider == "anthropic":
+            request = self._anthropic_request(b64, media_type)
+        elif self.provider == "openai":
+            request = self._openai_request(b64, media_type)
+        else:
+            raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use anthropic or openai.")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                body = json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            # Never echo the response body: it can repeat request data.
+            raise RuntimeError(f"Vision OCR request was rejected (HTTP {exc.code}). Check the API key and model name.") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError("Could not reach the vision OCR service. Check the network connection.") from exc
+        except ValueError as exc:
+            raise RuntimeError("The vision OCR service returned an unreadable response.") from exc
+        return self._extract_text(body)
+
+    def _key(self, name):
+        key = os.environ.get(name)
+        if not key:
+            raise RuntimeError(f"Set {name} to use the vision OCR engine, then restart the app.")
+        return key
+
+    def _anthropic_request(self, b64, media_type):
+        payload = {
+            "model": self.model,
+            "max_tokens": 128,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
+                    {"type": "text", "text": PROMPT},
+                ],
+            }],
+        }
+        return urllib.request.Request(
+            os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com") + "/v1/messages",
+            data=json.dumps(payload).encode(),
+            headers={
+                "content-type": "application/json",
+                "x-api-key": self._key("ANTHROPIC_API_KEY"),
+                "anthropic-version": "2023-06-01",
+            },
+            method="POST",
+        )
+
+    def _openai_request(self, b64, media_type):
+        payload = {
+            "model": self.model,
+            "max_tokens": 128,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
+                    {"type": "text", "text": PROMPT},
+                ],
+            }],
+        }
+        base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        return urllib.request.Request(
+            base + "/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={"content-type": "application/json", "authorization": "Bearer " + self._key("OPENAI_API_KEY")},
+            method="POST",
+        )
+
+    def _extract_text(self, body):
+        try:
+            if self.provider == "anthropic":
+                parts = [b["text"] for b in body["content"] if b.get("type") == "text"]
+                return "".join(parts).strip()
+            return (body["choices"][0]["message"]["content"] or "").strip()
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError("The vision OCR response was missing the transcription.") from exc
