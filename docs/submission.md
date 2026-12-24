@@ -268,3 +268,17 @@ and left selection unset. This is one reused case. No accuracy gain or
 calibrated probability can be inferred. The Chrome extension timed out and
 local browser sockets were unavailable, so the updated Playwright scenario
 has not run. The Node suite and 28 focused Python tests passed.
+
+### Follow-up live browser retry
+
+Playwright subsequently reconnected to Chrome on port 8003 with the same
+epoch3 fingerprint and frontend b6cfed7. Read single crop on 01.png made
+two real /api/read requests without a typed name. Original and contrast
+greedy outputs were both Ace. The alternate beam supplied Azee and the
+card showed Possible · Azee. At desktop and 360 px widths the drawer
+showed the NPPA identity link and unavailable confidence. At 360 px the
+body fit the viewport. The optional spelling input was hidden. Opening
+View reference retained the original Ace with no correction, product or
+selection. There was no confirmed formulation, clinical information or
+current price for this ambiguous reading. This supersedes the connection
+limitation for this one live check only. The full browser suite was not run.
