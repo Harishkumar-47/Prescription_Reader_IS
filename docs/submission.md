@@ -166,3 +166,33 @@ Playwright used the real epoch3 reader on port 8003 with the prior catalog. The 
 Case-insensitive exact OCR 4/12. Character errors 11/123. Expected name in review candidates 5/12 before and 8/12 in replay. Before secondary checks the catalog alone produced 9/12. The padded Metformin reading disagreed with the first transcription. Product-level accuracy cannot be measured from these labels.
 
 On the six de-identified WhatsApp sections Playwright used the local API with the earlier catalog. Twenty-nine of 31 manually selected regions produced text, two triggered the multiple-line warning and none produced a candidate. The ten new word boxes on the two affected photos were also read by the running checkpoint. None yielded candidates on that catalog. The updated reference list can retrieve additional related names offline, but there are no independently confirmed labels and no basis to count those as correct. No supervised training or clinical validation was performed.
+
+## Development comparison of line readers
+
+Use one authorized, de-identified horizontal line per file. Keep private
+files and their JSON manifest outside Git. Use a JSON list with one object
+like the following per independently transcribed line. Supply the actual file
+SHA-256 and literal transcription, including numbers and punctuation.
+
+```json
+[{"image":"example.png","text":"Example 50 mcg","sha256":"REPLACE","authorized":true,"deidentified":true,"reviewed":true,"split":"development"}]
+```
+
+Stop the server first to conserve laptop memory. Run separately with the
+same manifest. Only run the second command after obtaining permitted local
+safetensors, processor, tokenizer and configuration for the line checkpoint.
+
+```bash
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+../.venv/bin/python scripts/line_probe.py ../private/lines.json ../models/epoch3 --unit word
+../.venv/bin/python scripts/line_probe.py ../private/lines.json ../models/khedim --unit line --beams 4 --tokens 64
+```
+
+The probe compares the current word splitter and raw greedy decoding against
+whole-line decoding on the same images. It reports case-folded exact line
+match, CER, WER, digit/unit disagreements, possible truncations and elapsed
+inference time excluding load. Blank and failed segmentations count as empty
+predictions. A long generated line can still be an incorrect reading. Verify
+the manifest hash matches across reports. This development check does not
+assess the page detector, independent doctors, or product selection. No text
+is sent to a remote API or included in the aggregate output.

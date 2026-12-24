@@ -120,3 +120,15 @@ Reviewed the following project documentation. No third-party code, models, datas
 | [Microsoft TrOCR](https://github.com/microsoft/unilm/tree/master/trocr) | IAM checkpoints and text recognition evaluation. The repository refers to its root license and component-specific terms. | Retain the maintainer's private checkpoint. Public pretrained weights do not reproduce it. |
 
 Two additional Bangladesh references were checked after the unlabelled development run. [Opsonin Renova](https://www.opsonin-pharma.com/uploads/pdf/pdf_1613639592.pdf) and [NHS paracetamol](https://www.nhs.uk/medicines/paracetamol-for-adults/) support the ingredient note. [ACI Cartilex](https://www.aci-bd.com/Brand/Cartilex.pdf) describes a combination for the plain brand. Do not transfer it to [Cartilex Plus](https://www.aci-bd.com/Brand/Cartilex%20Plus.pdf). Neither a confirmed product nor an Indian price follows from a name alone.
+
+### External line-reader comparison, 24 December 2026
+
+The [khedim model card](https://huggingface.co/khedim/Medical-Prescription-OCR)
+describes a 61.6M-parameter TrOCR-small trained on entire line crops
+(20,250 train, 2,526 validation, 2,517 test). It reports a line CER of
+0.0184 with four final evaluation beams. Its full-prescription word metric
+does not measure missed detections or exact medicine identities. The card
+does not establish independent Indian writers, coverage of difficult
+handwriting, or the equivalence of the line data to our phone photographs.
+File access requests contact sharing. No terms were accepted, files obtained,
+rights assumed or weights deployed. See the local comparison in submission.md.
