@@ -67,15 +67,22 @@ Two independent changes raise end-to-end "find the medicine" accuracy. Use eithe
 **1. Vision OCR engine.** The local TrOCR checkpoint is weak on real doctor handwriting. A modern hosted vision model reads it far better, needs no GPU or local weights, and runs on any machine. It is a drop-in for the recognizer, so the detector, matcher, catalog and UI are unchanged. It is **off by default** because, unlike every other engine here, it **sends the cropped region to a third-party API**. Do not enable it for prescriptions whose patient details must stay on the machine. See [sources](docs/sources.md) for the data-handling note.
 
 ```bash
-# Anthropic (default). Any vision-capable model id works.
-export ANTHROPIC_API_KEY=sk-...
+# FREE — Google AI Studio key (https://aistudio.google.com/apikey), no card, no GPU.
+export PRESCRIPTION_VISION_PROVIDER=gemini GEMINI_API_KEY=...
 .venv/bin/python app.py --vision                       # or PRESCRIPTION_VISION_OCR=1
+# If the default model id errors, pass the current flash model from AI Studio:
+.venv/bin/python app.py --vision --vision-model gemini-2.5-flash
+
+# Anthropic (paid). Any vision-capable model id works.
+export PRESCRIPTION_VISION_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-...
 .venv/bin/python app.py --vision --vision-model claude-opus-5-6
 
-# Any OpenAI-compatible endpoint (another vendor, or a local gateway).
+# Any other OpenAI-compatible endpoint (another vendor, or a local gateway).
 export PRESCRIPTION_VISION_PROVIDER=openai OPENAI_API_KEY=... OPENAI_BASE_URL=https://...
 .venv/bin/python app.py --vision --vision-model gpt-4o
 ```
+
+The free Gemini tier has rate limits (check [the pricing page](https://ai.google.dev/pricing)); for a few prescriptions at a time they are generous.
 
 The reading is still an unconfirmed possibility, reviewed exactly like a local reading. No clinical claim is made.
 
@@ -91,7 +98,8 @@ The reading is still an unconfirmed possibility, reviewed exactly like a local r
 
 ```bash
 .venv/bin/python scripts/get_sample_prescriptions.py
-ANTHROPIC_API_KEY=sk-... .venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --output outputs/samples.json
+PRESCRIPTION_VISION_PROVIDER=gemini GEMINI_API_KEY=... \
+  .venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --output outputs/samples.json
 # score a local TrOCR checkpoint instead:
 .venv/bin/python scripts/evaluate_samples.py data/sample_prescriptions --model-dir models/epoch3
 ```

@@ -13,7 +13,12 @@ uploaded unless this engine is selected. Do not use it for prescriptions whose
 patient details must stay on the machine.
 
 Providers (set ``PRESCRIPTION_VISION_PROVIDER``):
-  anthropic (default)  needs ANTHROPIC_API_KEY
+  gemini               FREE: a Google AI Studio key (https://aistudio.google.com/apikey)
+                       has a no-cost tier. needs GEMINI_API_KEY. Strong on
+                       handwriting, no card, no GPU. Default model
+                       ``gemini-flash-latest``; set --vision-model to the
+                       current flash model from AI Studio if that id errors.
+  anthropic (default)  needs ANTHROPIC_API_KEY (paid)
   openai               needs OPENAI_API_KEY, optional OPENAI_BASE_URL
                        (any OpenAI-compatible vision endpoint, e.g. a local
                        server or another vendor's gateway)
@@ -49,7 +54,7 @@ class VisionRecognizer:
         self.loading = False  # nothing to warm up; keeps app.py's checks happy
 
     def _default_model(self):
-        return "gpt-4o" if self.provider == "openai" else "claude-sonnet-5-6"
+        return {"openai": "gpt-4o", "gemini": "gemini-flash-latest"}.get(self.provider, "claude-sonnet-5-6")
 
     def missing_dependencies(self):
         import importlib.util
@@ -73,10 +78,10 @@ class VisionRecognizer:
     def _transcribe(self, b64, media_type):
         if self.provider == "anthropic":
             request = self._anthropic_request(b64, media_type)
-        elif self.provider == "openai":
+        elif self.provider in ("openai", "gemini"):
             request = self._openai_request(b64, media_type)
         else:
-            raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use anthropic or openai.")
+            raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use gemini, anthropic or openai.")
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 body = json.loads(response.read())
@@ -89,11 +94,11 @@ class VisionRecognizer:
             raise RuntimeError("The vision OCR service returned an unreadable response.") from exc
         return self._extract_text(body)
 
-    def _key(self, name):
-        key = os.environ.get(name)
-        if not key:
-            raise RuntimeError(f"Set {name} to use the vision OCR engine, then restart the app.")
-        return key
+    def _key(self, *names):
+        for name in names:
+            if os.environ.get(name):
+                return os.environ[name]
+        raise RuntimeError(f"Set {names[0]} to use the vision OCR engine, then restart the app.")
 
     def _anthropic_request(self, b64, media_type):
         payload = {
@@ -130,11 +135,16 @@ class VisionRecognizer:
                 ],
             }],
         }
-        base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        if self.provider == "gemini":
+            base = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
+            key = self._key("GEMINI_API_KEY", "GOOGLE_API_KEY")
+        else:
+            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            key = self._key("OPENAI_API_KEY")
         return urllib.request.Request(
             base + "/chat/completions",
             data=json.dumps(payload).encode(),
-            headers={"content-type": "application/json", "authorization": "Bearer " + self._key("OPENAI_API_KEY")},
+            headers={"content-type": "application/json", "authorization": "Bearer " + key},
             method="POST",
         )
 
@@ -143,6 +153,9 @@ class VisionRecognizer:
             if self.provider == "anthropic":
                 parts = [b["text"] for b in body["content"] if b.get("type") == "text"]
                 return "".join(parts).strip()
-            return (body["choices"][0]["message"]["content"] or "").strip()
+            content = body["choices"][0]["message"]["content"]
+            if isinstance(content, list):  # some gateways return content as blocks
+                content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
+            return (content or "").strip()
         except (KeyError, IndexError, TypeError) as exc:
             raise RuntimeError("The vision OCR response was missing the transcription.") from exc

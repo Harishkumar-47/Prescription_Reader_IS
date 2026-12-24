@@ -26,7 +26,7 @@ The initial CSV has 82 explicit rows, including 78 historical label names, and 8
 
 ## E • optional hosted vision OCR
 
-The default recognizer is the local TrOCR checkpoint and sends nothing off the machine. The optional `--vision` engine (`prescription/vision_recognizer.py`) instead sends each crop to a third-party vision API (Anthropic by default, or any OpenAI-compatible endpoint) for a large accuracy gain on real handwriting with no GPU. This leaves the machine: do not enable it for prescriptions whose patient details must stay local. Review the provider's data-retention and privacy terms before use ([Anthropic API data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). The engine is off unless explicitly selected, uploads only the cropped region, and its reading is still an unconfirmed possibility reviewed exactly like a local reading.
+The default recognizer is the local TrOCR checkpoint and sends nothing off the machine. The optional `--vision` engine (`prescription/vision_recognizer.py`) instead sends each crop to a third-party vision API for a large accuracy gain on real handwriting with no GPU. It supports Google Gemini (a free AI Studio key, [pricing/limits](https://ai.google.dev/pricing)), Anthropic, or any OpenAI-compatible endpoint. This leaves the machine: do not enable it for prescriptions whose patient details must stay local. Review the provider's data-retention and privacy terms before use ([Anthropic API data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)). The engine is off unless explicitly selected, uploads only the cropped region, and its reading is still an unconfirmed possibility reviewed exactly like a local reading.
 
 ## D • Indian prices
 

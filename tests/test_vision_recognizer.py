@@ -72,6 +72,21 @@ def test_openai_request_and_parse():
     assert text == "Dolo 650"
 
 
+def test_gemini_uses_free_ai_studio_endpoint_and_key():
+    def fake_urlopen(request, timeout=None):
+        assert request.full_url == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert request.headers["Authorization"] == "Bearer gem-key"
+        assert json.loads(request.data)["model"] == "gemini-flash-latest"
+        return FakeResponse({"choices": [{"message": {"content": "Paracetamol 500"}}]})
+
+    engine = VisionRecognizer(provider="gemini")
+    assert engine.model == "gemini-flash-latest"
+    with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gem-key"}, clear=True), \
+         mock.patch("urllib.request.urlopen", fake_urlopen):
+        text, _ = engine.predict(tiny_png())
+    assert text == "Paracetamol 500"
+
+
 def test_missing_key_is_a_clear_runtime_error():
     engine = VisionRecognizer(provider="anthropic")
     with mock.patch.dict(os.environ, {}, clear=True):
