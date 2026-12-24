@@ -361,3 +361,13 @@ resume, artifact checks, and seeded page sampling.
 ### Review rehearsal
 
 See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. For a difficult unmatched crop, open the card and choose **Try a second reading**. The reader compares a padded contrast copy using the same local checkpoint. This costs another inference. It does not fill in strengths, change the original OCR or select a product. Copy a spelling into the correction field only after checking the handwriting. Confirming a correction and choosing an exact product remain separate actions.
+
+### Reviewing long lists on a CPU
+
+Start the server with the private checkpoint and open the loopback address printed in the terminal. To test a synthetic 12-name page, use the fixture generator once with a new output path.
+
+```bash
+../.venv/bin/python scripts/long_list_fixture.py /tmp/long-reader-test.png
+```
+
+Upload the image and expand **Reader settings**. To defer the extra instruction reads on numbered lists, enable **Read nearby instructions only when I open a result and request them** before analyzing. The default still processes detected instruction strips automatically. Deferred instructions are marked as unread. Open a result and choose **Read nearby instructions** to process the strips for just that item. Check every association against the original page. A missed line or an unprocessed strip cannot establish that instructions were absent. The setting has no effect when the detector cannot isolate a separate instruction strip.

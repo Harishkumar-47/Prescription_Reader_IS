@@ -27,6 +27,7 @@
 <div id="viewport" tabindex="0" aria-label="Scrollable prescription viewer"><canvas tabindex="0" id="paper" aria-label="Prescription page. Select region or enter crop coordinates."></canvas></div>
 <p id="catalogNotice" role="alert" hidden></p>
 <p id="readiness" role="status">Checking local model…</p><details class="advanced"><summary>Reader settings</summary>
+<label><input type="checkbox" id="deferContext"> Read nearby instructions only when I open a result and request them</label>
 <label><input type="checkbox" id="readAlternatives"> Try alternative readings on single-name crops</label>
 <p>Handwriting support is limited to Latin script.</p></details>
 <div id="crop" hidden><p>Drag around one medicine or the whole medicine list. Leave headings and footers outside the crop.</p><label><input type="checkbox" id="nameOnly"> Read one name as a single word</label><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="scanSelection">Analyze selected list</button><button id="clear">Clear selection</button></div></div>

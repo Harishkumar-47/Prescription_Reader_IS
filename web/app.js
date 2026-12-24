@@ -84,7 +84,7 @@ let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,edit
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 function busy(flag){
-  for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines"]) $(id).disabled=flag;
+  for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
   $("single").disabled=$("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
@@ -407,7 +407,9 @@ function analyze(scope=null){return work(async signal=>{
   }
   const nearby=items.filter(row=>(!scope||(row.page===scope.page+1&&overlaps(row.box,scope.box)))&&
     row.box?.context?.length&&!row.context_readings&&!row.error);
-  for(const [i,row] of nearby.entries()){
+  if(nearby.length&&$("deferContext").checked){
+    warnings.add("Nearby instructions not read. Open a result to read them.");
+  }else for(const [i,row] of nearby.entries()){
     msg("Checking strengths and directions · item "+(i+1)+" of "+nearby.length);
     try{await readContext(row,signal);cards()}
     catch(e){signal.throwIfAborted();errors++;last=e.message}
@@ -518,7 +520,8 @@ function cards(){
     if(fragment&&!secondaryRole(row))el(b,"span","Check spelling · "+fragment.name+" · unclear ending “"+fragment.suffix+"”");
     const form=observedForms(row);
     if(form.length)el(b,"span","Written form · "+form.join(", ")+" · check");
-    if(row.box?.partial_name)el(b,"span","Name fragment · check the full line for suffixes and strength");
+    if(row.box?.context?.length&&!row.context_readings)el(b,"span","Nearby instructions not read");
+    else if(row.box?.partial_name)el(b,"span","Name fragment · check the full line for suffixes and strength");
     else if(row.box?.word)el(b,"span",row.box.context?.length?"Check strength, combination and directions below":"Word only · check the rest of this line");
     if(row.related_reference)el(b,"span","Check the name, strength and form against the prescription.");
     if(timing(row))el(b,"span",timing(row));
@@ -686,7 +689,22 @@ function details(row,n,view=null){
     if(row.box.partial_name&&!row.correction)el(evidence,"p","Only part of this line was read. Check the suffix, form and strength. Enter the full transcription before choosing a product.");
     el(evidence,"strong","Word sent to the reader");
     preview(evidence,{page:row.page,box:row.box.word});
-    if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
+    if(row.box.context?.length&&!row.context_readings){
+      el(evidence,"p","Nearby instructions not read. Check the lines below against this name.");
+      for(const box of row.box.context)preview(evidence,{page:row.page,box});
+      if(!job)button(evidence,"Read nearby instructions",()=>{
+        if(job||!items.includes(row))return;
+        d.close();
+        return work(async signal=>{
+          msg("Reading nearby instructions…");
+          await readContext(row,signal);
+          if(!items.includes(row))return;
+          msg("Check the instructions and which medicine they belong to.");
+          if(!d.open)details(row,n);
+          else cards();
+        });
+      });
+    }else if(!row.context_readings?.length)el(evidence,"p","Check the original for strength and instructions.");
     else el(evidence,"strong","Nearby lines · check that they belong to this entry");
     for(const [i,ctx] of (row.context_readings||[]).entries()){
       const box=row.box.context?.[i];
@@ -890,7 +908,7 @@ function details(row,n,view=null){
     }
   }
   if(!row.fields.duration?.length&&!row.context_readings?.some(line=>line.fields?.duration?.length)){
-    el(f,"p",row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
+    el(f,"p",row.box?.context?.length&&!row.context_readings?"Duration not checked.":row.name_only?"Duration not available in this selection.":"Duration not stated in the readable text.");
   }
   d.onclose=()=>{row.lookup=null;if(items.includes(row)){if(!secondaryRole(row)&&!medicineEvidence(row)&&$("unmatched").hidden)$("toggleRegions").focus();else cardButtons.get(row)?.focus()}};
   $("back").onclick=()=>d.close();if(!d.open)d.showModal();d.scrollTop=0;

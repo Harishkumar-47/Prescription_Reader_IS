@@ -288,6 +288,34 @@ assert.ok(!unchanged(row,{...layout,models:{primary:{sha256:"other"}}},[row.box]
 console.log("Repeat scan checks passed");
 
 {
+  const requests=[];
+  const versions={catalog:"v",models};
+  const entry={...ctx.box,context:[{x:10,y:72,w:90,h:20}]};
+  ctx.fetch=async url=>{
+    requests.push(url);
+    const response={
+      "/api/locate":{mode:"list words",regions:[entry],...versions},
+      "/api/read":{raw_text:"Example",fields:{},versions,status:"needs review",options:[]},
+      "/api/context":{lines:[{raw_text:"1-0-0",fields:{frequency:["1-0-0"]}}]}
+    }[url];
+    return {ok:true,json:async()=>response};
+  };
+  await vm.runInContext('items=[];pages=[{c:{width:300,height:100,toDataURL:()=>"data:image/jpeg;base64,fixture"},words:[],rotation:0}];$("deferContext").checked=true;analyze()',ctx);
+  assert.deepEqual(requests,["/api/locate","/api/read"]);
+  assert.match(nodes.message.textContent,/instructions not read/);
+  vm.runInContext("details(items[0],0)",ctx);
+  assert.ok(nodes.facts.children.some(c=>c.textContent==="Duration not checked."));
+  await nodes.facts.children[0].children.find(c=>c.textContent==="Read nearby instructions").onclick();
+  assert.equal(requests.at(-1),"/api/context");
+  assert.equal(vm.runInContext("items[0].context_readings[0].raw_text",ctx),"1-0-0");
+  await vm.runInContext('$("deferContext").checked=false;analyze()',ctx);
+  assert.deepEqual(requests,["/api/locate","/api/read","/api/context","/api/locate"]);
+  await vm.runInContext('items=[];analyze()',ctx);
+  assert.deepEqual(requests.slice(-3),["/api/locate","/api/read","/api/context"]);
+  console.log("On-demand instructions and default scan passed");
+}
+
+{
 const compare=vm.runInContext("comparisonNames",ctx);
 const reading={raw_text:"Demo",versions:{models:{primary:{sha256:"same"}},catalog:"v1"}};
 const attempt={...reading,candidates:[{name:"Demos",evidence:"Demos"},{name:"Dos",evidence:"Dos"}]};
