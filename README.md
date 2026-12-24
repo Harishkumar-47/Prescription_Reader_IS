@@ -60,6 +60,18 @@ To install and test the expanded export alongside the original checkpoint:
 
 The installer accepts the original `medicine_ocr_best/` layout and the expanded `model/` or `best_model/` layout, including BART vocabulary/merges and safetensors shards. It validates paths and required files before an atomic replacement. Replacing an existing incomplete directory requires `--force`; use a new candidate destination to preserve the original model. Medical information remains an independent local database lookup.
 
+## Run it on any machine, free (one command)
+
+Anyone can run the accurate reader for free. The Gemini free tier is **per Google account**, so each person uses their **own** free key (never share one) from https://aistudio.google.com/apikey — no card, no GPU.
+
+```bash
+git clone https://github.com/Harishkumar-47/Prescription_Reader_IS.git
+cd Prescription_Reader_IS && git switch develop
+./setup.sh      # makes the env, downloads the catalog, asks for YOUR free key, launches
+```
+
+`setup.sh` is for vision mode and installs only Pillow, rapidfuzz and numpy (no PyTorch). The steps it runs are spelled out below if you prefer to do them by hand.
+
 ## Higher accuracy: hosted vision OCR and the expanded catalog
 
 Two independent changes raise end-to-end "find the medicine" accuracy. Use either or both.
