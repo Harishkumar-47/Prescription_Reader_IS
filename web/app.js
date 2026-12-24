@@ -557,6 +557,7 @@ function cards(){
       }
       if(row.suggestion)el(b,"span","Similar spelling · "+row.suggestion+" · compare with image");
       else if(row.reason==="insufficient image detail")el(b,"span",unclear);
+      else if(row.reason==="reading reached token limit")el(b,"span","Incomplete reading. Select one shorter line and retry.");
       else if(row.error)el(b,"span",row.error);
       else if(row.kind!=="schedule"&&!row.correction)el(b,"span",row.status==="catalog match unavailable"
         ?"No verified catalog record for this reading."

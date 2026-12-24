@@ -162,7 +162,13 @@ class Workspace:
                     chips=pages.word_crops(im)
                     if len(chips)>9:
                         continue
-                    if hasattr(reader,"predict_images"):
+                    if hasattr(reader,"predict_checked"):
+                        decoded=[t for j in range(0,len(chips),4) for t in reader.predict_images(chips[j:j+4],checked=True)]
+                        if any(capped for _,capped in decoded):
+                            item.update(raw_text=" ".join(t for t,_ in decoded),error="Incomplete instruction",truncated=True)
+                            continue
+                        tokens=[t for t,_ in decoded]
+                    elif hasattr(reader,"predict_images"):
                         tokens=[t for j in range(0,len(chips),4) for t in reader.predict_images(chips[j:j+4])]
                     else:
                         tokens=[reader.predict(pages.encoded(chip))[0] for chip in chips]
@@ -189,28 +195,35 @@ class Workspace:
         if im is not None:
             chips=pages.word_crops(im)
             units=[value] if len(chips)==1 or (name_only and chips) else [pages.encoded(chip) for chip in chips]
-        def transcribe(reader):
-            return " ".join(reader.predict(chip)[0] for chip in units)
+        def transcribe(reader, inputs):
+            if hasattr(reader,"predict_checked"):
+                decoded=[reader.predict_checked(chip) for chip in inputs]
+                return " ".join(t for t,_,_ in decoded),any(cap for _,_,cap in decoded)
+            return " ".join(reader.predict(chip)[0] for chip in inputs),None
         hypotheses=[]
         if alternatives and im is not None and len(units)==1 and hasattr(self.app.recognizer,"decode_hypotheses"):
             hypotheses=self.app.recognizer.predict_images([im],alternatives=True)
-        raw=hypotheses[0]["text"] if hypotheses else transcribe(self.app.recognizer)
+        if hypotheses:
+            raw,primary_limit=hypotheses[0]["text"],hypotheses[0]["truncated"]
+        else:
+            raw,primary_limit=transcribe(self.app.recognizer,units)
         row=catalog.resolve(self.app.store,self.app.matcher,raw)
         norm=lambda s:" ".join(s.split()).casefold().rstrip(".,;:!?")
         if pdf:
             row["pdf_check"]="agrees" if norm(pdf)==norm(raw) else "mismatch — ignored"
         verifier=self.app.pipeline.verifier
         second=None
+        second_limit=False
         if verifier and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference") or row["fields"].get("form") or name_only):
-            second=transcribe(verifier)
+            second,second_limit=transcribe(verifier,units)
             row["check_method"]="second checkpoint"
         elif im is not None and units and (row["candidate"] or row.get("suggestion") or row.get("related_reference")):
             # A small white margin changes the resize without erasing strokes.
             # Check apparent matches only. Never promote a failed first read.
             chips=[im] if len(units)==1 else chips
-            second=" ".join(self.app.recognizer.predict(pages.encoded(
+            second,second_limit=transcribe(self.app.recognizer,[pages.encoded(
                 ImageOps.expand(chip, border=max(1,round(chip.height*.06)),fill="white")
-            ))[0] for chip in chips)
+            ) for chip in chips])
             row["check_method"]="same checkpoint with padding"
         if second is not None:
             row["secondary"]=second
@@ -226,11 +239,11 @@ class Workspace:
                            reason="checkpoint disagreement" if verifier else "crop disagreement",fields={},field_review=[],field_spans=[])
                 if keep_related:
                     row["status"]="needs review"
-        primary_truncated=bool(hypotheses and hypotheses[0]["truncated"])
-        if primary_truncated:
+        if primary_limit or second_limit:
+            row.update(fields={},field_review=[],field_spans=[],secondary_truncated=bool(second_limit))
             row.update(product=None,candidate=None,options=[],information=None,related_reference=None,
                        suggestion=None,suggestion_info=None,suggestion_product=None,status="needs review",reason="reading reached token limit")
-        row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":None}]
+        row["ocr_hypotheses"]=hypotheses or [{"text":raw,"method":"greedy","sequence_score":None,"truncated":primary_limit}]
         evidence_fields=catalog.parse(raw)[1]
         row["candidates"]=catalog.review_candidates(self.app.store,self.app.matcher,row,hypotheses,evidence_fields)
         row["instruction_scope"]="selection" if name_only else "region"

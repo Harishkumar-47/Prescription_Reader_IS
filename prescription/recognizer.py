@@ -14,6 +14,12 @@ def missing_dependencies():
     return [name for name in ("torch", "transformers", "PIL") if importlib.util.find_spec(name) is None]
 
 
+def reached_limit(sequence, eos, limit=32):
+    """Exclude the decoder start token, which can itself be an EOS token."""
+    ends={eos} if isinstance(eos,int) else set(eos or [])
+    return len(sequence)>limit and not ends.intersection(sequence[1:])
+
+
 class Recognizer:
     def __init__(self, model_path):
         self.model_path = model_path
@@ -48,6 +54,9 @@ class Recognizer:
                 self.loading = False
 
     def predict(self, encoded_image):
+        return self.predict_checked(encoded_image)[:2]
+
+    def predict_checked(self, encoded_image):
         if missing_dependencies():
             raise RuntimeError("Recognition libraries are not installed. Follow the setup instructions in README.md, then restart the app.")
         if not checkpoint_ready(self.model_path):
@@ -68,12 +77,12 @@ class Recognizer:
                 image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
         except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
             raise ValueError("Use a valid PNG, JPEG or WebP image.") from exc
-        prediction=self.predict_images([image])[0]
+        prediction,capped=self.predict_images([image],checked=True)[0]
         png = io.BytesIO()
         image.save(png, format="PNG")
-        return prediction, png.getvalue()
+        return prediction, png.getvalue(), capped
 
-    def predict_images(self,images, *, alternatives=False):
+    def predict_images(self,images, *, alternatives=False, checked=False):
         """Bounded internal batches of already validated instruction crops."""
         if not 1<=len(images)<=4:
             raise ValueError("Expected one to four crops")
@@ -85,7 +94,11 @@ class Recognizer:
                 if alternatives:
                     return self.decode_hypotheses(pixels)
                 generated = self.model.generate(pixels, max_new_tokens=32, num_beams=1, do_sample=False)
-            return [t.strip() for t in self.processor.batch_decode(generated, skip_special_tokens=True)]
+            texts=[t.strip() for t in self.processor.batch_decode(generated, skip_special_tokens=True)]
+            if checked:
+                eos=self.model.generation_config.eos_token_id
+                return [(text,reached_limit(seq,eos)) for text,seq in zip(texts,generated.tolist())]
+            return texts
 
 
     def decode_hypotheses(self,pixels):
@@ -101,10 +114,8 @@ class Recognizer:
                 do_sample=False,return_dict_in_generate=True,output_scores=beams>1)
             texts=self.processor.batch_decode(output.sequences,skip_special_tokens=True)
             eos=self.model.generation_config.eos_token_id
-            end_ids={eos} if isinstance(eos,int) else set(eos or [])
             for i,(sequence,text) in enumerate(zip(output.sequences.tolist(),texts)):
                 score=float(output.sequences_scores[i]) if beams>1 else None
                 records.append(dict(text=text.strip(),method="greedy" if beams==1 else "beam",
-                                    sequence_score=score,truncated=len(sequence)>=33 and
-                                    not end_ids.intersection(sequence[1:])))
+                                    sequence_score=score,truncated=reached_limit(sequence,eos)))
         return records

@@ -1031,3 +1031,21 @@ def test_clipped_dash_column_handles_optional_form_prefix():
         assert overlap(target,[row["word"][k] for k in "xywh"])>=.5
     assert not pages.edge_list(im.crop((0,0,720,550)))
     assert len(pages.lines(im,prefer_list=False))>3
+
+
+def test_greedy_limit_blocks_incomplete_identity_and_instructions(app):
+    from prescription.recognizer import reached_limit
+    assert reached_limit([2]+[3]*32,2)
+    assert not reached_limit([2]+[3]*31+[2],[2,5])
+    assert not reached_limit([2,3],2)
+    app.recognizer.predict_checked=lambda value:("Crocin 650 mg tablet",b"",True)
+    result=app.workspace.read("crop","")
+    assert result["reason"]=="reading reached token limit"
+    assert result["ocr_hypotheses"][0]["truncated"]
+    assert not result["options"] and not result["fields"] and not result["candidates"]
+    assert not result["product"] and not result["information"]
+    app.recognizer.predict_images=lambda images,checked:[("15 days",True)]*len(images)
+    im=Image.new("RGB",(230,60),"white")
+    ImageDraw.Draw(im).text((15,8),"Duration",font_size=30,fill="black")
+    context=app.workspace.instructions([pages.encoded(im)])[0]
+    assert context["truncated"] and not context["fields"]
