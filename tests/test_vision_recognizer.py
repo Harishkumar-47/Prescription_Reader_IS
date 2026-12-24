@@ -110,7 +110,8 @@ def test_parse_medicines_tolerates_code_fence_and_prose():
     meds = VisionRecognizer._parse_medicines(raw)
     assert len(meds) == 1  # the empty-name row is dropped
     assert meds[0] == {"name": "Diclofenac", "strength": "50mg", "form": "tablet",
-                       "frequency": "1-0-1", "uncertain": False, "use": "NSAID painkiller"}
+                       "frequency": "1-0-1", "uncertain": False, "use": "NSAID painkiller",
+                       "composition": "", "uses": "", "side_effects": "", "precautions": ""}
 
 
 def test_parse_medicines_empty_when_no_array():
@@ -118,7 +119,10 @@ def test_parse_medicines_empty_when_no_array():
 
 
 def test_extract_medicines_whole_page_via_gemini():
-    array = json.dumps([{"name": "Omeprazole", "form": "capsule", "uncertain": True, "use": "acid reducer (PPI)"}])
+    array = json.dumps([{"name": "Omeprazole", "form": "capsule", "uncertain": True,
+                         "use": "acid reducer (PPI)", "composition": "Omeprazole 20mg",
+                         "uses": "acidity and ulcers", "side_effects": "headache, nausea",
+                         "precautions": "take before food"}])
 
     def fake_urlopen(request, timeout=None):
         body = json.loads(request.data)
@@ -131,4 +135,6 @@ def test_extract_medicines_whole_page_via_gemini():
          mock.patch("urllib.request.urlopen", fake_urlopen):
         meds = engine.extract_medicines(tiny_png())
     assert meds == [{"name": "Omeprazole", "strength": "", "form": "capsule",
-                     "frequency": "", "uncertain": True, "use": "acid reducer (PPI)"}]
+                     "frequency": "", "uncertain": True, "use": "acid reducer (PPI)",
+                     "composition": "Omeprazole 20mg", "uses": "acidity and ulcers",
+                     "side_effects": "headache, nausea", "precautions": "take before food"}]

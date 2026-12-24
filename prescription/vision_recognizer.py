@@ -49,16 +49,21 @@ PROMPT = (
 EXTRACT_PROMPT = (
     "This image is a full medical prescription page. List every medicine that is "
     "actually prescribed on it. Reply with ONLY a JSON array, no prose and no code "
-    "fence. Each element is an object with these string keys: \"name\" (the drug or "
-    "brand name as written), \"strength\" (e.g. \"50mg\", or \"\" if none), \"form\" "
-    "(tablet, capsule, syrup, injection, etc., or \"\"), \"frequency\" (the dosing "
-    "schedule as written, e.g. \"1-0-1 after food\", or \"\"), \"uncertain\" "
-    "(true if the name is only partly legible), and \"use\" (a short general "
-    "description of what this medicine is commonly for, e.g. \"NSAID painkiller\" "
-    "or \"acid reducer (PPI)\"; empty string if you are not confident). Transcribe "
-    "name, strength, form and frequency exactly as written; keep original spelling; "
-    "do NOT invent medicines, strengths or doses that are not on the page. If nothing "
-    "is legibly a medicine, reply with []."
+    "fence. Each element is an object with these string keys:\n"
+    "\"name\" (the drug or brand name as written), \"strength\" (e.g. \"50mg\", or \"\" "
+    "if none), \"form\" (tablet, capsule, syrup, injection, etc., or \"\"), "
+    "\"frequency\" (the dosing schedule as written, e.g. \"1-0-1 after food\", or \"\"), "
+    "\"uncertain\" (true if the name is only partly legible).\n"
+    "Transcribe name, strength, form and frequency EXACTLY as written; keep original "
+    "spelling; do NOT invent medicines, strengths or doses that are not on the page.\n"
+    "Then add these DETAIL keys from your own knowledge of the medicine (they are not "
+    "on the page): \"use\" (a short description of the drug class / purpose, e.g. "
+    "\"acid reducer (PPI)\"), \"composition\" (the active ingredient(s) and typical "
+    "strength if well known), \"uses\" (one short sentence on what conditions it is "
+    "commonly used to treat), \"side_effects\" (a few common side effects, comma "
+    "separated), and \"precautions\" (key precautions or warnings, short). If you do "
+    "not recognise the medicine, set these five detail keys to empty strings — do NOT "
+    "guess. If nothing is legibly a medicine, reply with []."
 )
 # Long edge sent to the model. The models downscale anyway; capping here keeps
 # the request small and the token cost predictable without losing legibility.
@@ -109,7 +114,7 @@ class VisionRecognizer:
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         b64 = base64.b64encode(buffer.getvalue()).decode()
-        raw = self._transcribe(b64, "image/png", prompt=EXTRACT_PROMPT, max_tokens=2000)
+        raw = self._transcribe(b64, "image/png", prompt=EXTRACT_PROMPT, max_tokens=3500)
         return self._parse_medicines(raw)
 
     @staticmethod
@@ -137,6 +142,10 @@ class VisionRecognizer:
                 "frequency": str(item.get("frequency", "")).strip()[:80],
                 "uncertain": item.get("uncertain") is True,
                 "use": str(item.get("use", "")).strip()[:160],
+                "composition": str(item.get("composition", "")).strip()[:200],
+                "uses": str(item.get("uses", "")).strip()[:300],
+                "side_effects": str(item.get("side_effects", "")).strip()[:300],
+                "precautions": str(item.get("precautions", "")).strip()[:300],
             })
         return out
 

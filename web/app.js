@@ -408,8 +408,13 @@ function renderPageScan(meds){
     const sub=[m.form,m.frequency].filter(Boolean).join(" · ");
     if(sub)el(card,"p",sub);
     if(m.use)el(card,"p","Use · "+m.use);
-    if(m.generic_name)el(card,"p","Generic · "+m.generic_name);
-    el(card,"p",m.candidate?"Catalog match · "+m.candidate+" (verify strength and form)":"Not in the catalog — verify the name with the pharmacist.","muted");
+    if(m.composition)el(card,"p","Composition · "+m.composition);
+    if(m.uses)el(card,"p","Treats · "+m.uses);
+    if(m.side_effects)el(card,"p","Common side effects · "+m.side_effects);
+    if(m.precautions)el(card,"p","Precautions · "+m.precautions);
+    if(m.generic_name)el(card,"p","Generic (catalog) · "+m.generic_name);
+    if(m.candidate)el(card,"p","Catalog match · "+m.candidate+" (verify strength and form)","muted");
+    if(!m.use&&!m.composition&&!m.uses)el(card,"p","No details recognised for this name — verify it with the pharmacist.","muted");
     link(card,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam");
   }
 }
