@@ -85,8 +85,8 @@ const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 let scanning,previewRow;
 function busy(flag){
-  for(const id of ["single","analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
-  $("single").disabled=$("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
+  for(const id of ["single","analyze","scanPage","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
+  $("single").disabled=$("analyze").disabled=$("scanPage").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
   $("sample").disabled=flag;
   if(!flag){
@@ -139,6 +139,7 @@ async function load(files){
   return work(async signal=>{
     showMobileView("preview");reviewToggled=false;
     $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    $("pageScanArea").hidden=true;$("pageScan").replaceChildren();
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
     $("files").value=$("camera").value="";
@@ -387,6 +388,30 @@ $("read").onclick=()=>work(async signal=>{
 });
 $("analyze").onclick=()=>analyze();
 $("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
+$("scanPage").onclick=()=>work(async signal=>{
+  if(!pages.length){msg("Upload a prescription first.");return;}
+  msg("Reading the whole page with the AI engine…");
+  const result=await api("/api/scan-page",{image:jpeg(pagePreview(pages[index].c))},signal);
+  signal.throwIfAborted();
+  if(result.versions?.models)readiness(result.versions.models);
+  const meds=result.medicines||[];
+  renderPageScan(meds);
+  msg(meds.length?"Found "+meds.length+" medicine"+(meds.length>1?"s":"")+" on the page. Each is unverified — check it against the prescription.":
+    "No medicines were read from the whole page. Try Analyze Prescription or select one line.");
+});
+function renderPageScan(meds){
+  const box=$("pageScan");box.replaceChildren();$("pageScanArea").hidden=!meds.length;
+  if(meds.length)$("empty").hidden=true;
+  for(const m of meds){
+    const card=el(box,"div","","scan-item");
+    el(card,"strong",[m.name,m.strength].filter(Boolean).join(" ")+(m.uncertain?" · uncertain reading":""));
+    const sub=[m.form,m.frequency].filter(Boolean).join(" · ");
+    if(sub)el(card,"p",sub);
+    if(m.generic_name)el(card,"p","Generic · "+m.generic_name);
+    el(card,"p",m.candidate?"Catalog match · "+m.candidate+" (verify strength and form)":"Not in the catalog — verify the name with the pharmacist.","muted");
+    link(card,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam");
+  }
+}
 function unchanged(row,layout,regions,page){
   if(row.error||!layout.catalog||row.versions?.catalog!==layout.catalog||
      row.rotation!==page.rotation||row.source!==layout.mode||

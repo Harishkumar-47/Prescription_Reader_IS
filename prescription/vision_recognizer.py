@@ -29,6 +29,7 @@ import base64
 import io
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -40,6 +41,21 @@ PROMPT = (
     "you see, keeping the original spelling, strengths and capitalisation. "
     "Reply with only that text: no quotes, no labels, no explanation. If no "
     "text is legible, reply with nothing."
+)
+# Whole-page extraction: read the entire prescription at once and return the
+# medicine list as JSON. This handles dense multi-drug clinic forms that the
+# per-region detector segments badly (it isolates names the layout splitter
+# misses), the way a human reads the page as a whole.
+EXTRACT_PROMPT = (
+    "This image is a full medical prescription page. List every medicine that is "
+    "actually prescribed on it. Reply with ONLY a JSON array, no prose and no code "
+    "fence. Each element is an object with these string keys: \"name\" (the drug or "
+    "brand name as written), \"strength\" (e.g. \"50mg\", or \"\" if none), \"form\" "
+    "(tablet, capsule, syrup, injection, etc., or \"\"), \"frequency\" (the dosing "
+    "schedule as written, e.g. \"1-0-1 after food\", or \"\"), and \"uncertain\" "
+    "(true if the name is only partly legible). Transcribe exactly what is written; "
+    "keep original spelling. Do NOT invent medicines, strengths or doses that are not "
+    "on the page. If nothing is legibly a medicine, reply with []."
 )
 # Long edge sent to the model. The models downscale anyway; capping here keeps
 # the request small and the token cost predictable without losing legibility.
@@ -76,11 +92,55 @@ class VisionRecognizer:
         # The pipeline stores a PNG of exactly what was read, as TrOCR does.
         return text, png
 
-    def _transcribe(self, b64, media_type):
+    def extract_medicines(self, encoded_image):
+        """Read the whole page and return a list of prescribed medicines.
+
+        Each item is {name, strength, form, frequency, uncertain}. Unlike
+        predict(), which reads one crop, this gives the model the full page so
+        it finds every drug even on forms the region detector mis-splits.
+        """
+        image = decode_upload(encoded_image)
+        if max(image.size) > MAX_EDGE:
+            scale = MAX_EDGE / max(image.size)
+            image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        b64 = base64.b64encode(buffer.getvalue()).decode()
+        raw = self._transcribe(b64, "image/png", prompt=EXTRACT_PROMPT, max_tokens=1500)
+        return self._parse_medicines(raw)
+
+    @staticmethod
+    def _parse_medicines(raw):
+        match = re.search(r"\[.*\]", raw, re.S)  # tolerate code fences or stray prose
+        if not match:
+            return []
+        try:
+            data = json.loads(match.group(0))
+        except ValueError as exc:
+            raise RuntimeError("The whole-page scan returned an unreadable list.") from exc
+        if not isinstance(data, list):
+            return []
+        out = []
+        for item in data[:40]:  # cap: a prescription page never has this many drugs
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name", "")).strip()[:120]
+            if not name:
+                continue
+            out.append({
+                "name": name,
+                "strength": str(item.get("strength", "")).strip()[:40],
+                "form": str(item.get("form", "")).strip()[:40],
+                "frequency": str(item.get("frequency", "")).strip()[:80],
+                "uncertain": item.get("uncertain") is True,
+            })
+        return out
+
+    def _transcribe(self, b64, media_type, prompt=PROMPT, max_tokens=128):
         if self.provider == "anthropic":
-            request = self._anthropic_request(b64, media_type)
+            request = self._anthropic_request(b64, media_type, prompt, max_tokens)
         elif self.provider in ("openai", "gemini"):
-            request = self._openai_request(b64, media_type)
+            request = self._openai_request(b64, media_type, prompt, max_tokens)
         else:
             raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use gemini, anthropic or openai.")
         try:
@@ -101,15 +161,15 @@ class VisionRecognizer:
                 return os.environ[name]
         raise RuntimeError(f"Set {names[0]} to use the vision OCR engine, then restart the app.")
 
-    def _anthropic_request(self, b64, media_type):
+    def _anthropic_request(self, b64, media_type, prompt=PROMPT, max_tokens=128):
         payload = {
             "model": self.model,
-            "max_tokens": 128,
+            "max_tokens": max_tokens,
             "messages": [{
                 "role": "user",
                 "content": [
                     {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
-                    {"type": "text", "text": PROMPT},
+                    {"type": "text", "text": prompt},
                 ],
             }],
         }
@@ -124,15 +184,15 @@ class VisionRecognizer:
             method="POST",
         )
 
-    def _openai_request(self, b64, media_type):
+    def _openai_request(self, b64, media_type, prompt=PROMPT, max_tokens=128):
         payload = {
             "model": self.model,
-            "max_tokens": 128,
+            "max_tokens": max_tokens,
             "messages": [{
                 "role": "user",
                 "content": [
                     {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
-                    {"type": "text", "text": PROMPT},
+                    {"type": "text", "text": prompt},
                 ],
             }],
         }

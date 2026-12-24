@@ -102,6 +102,8 @@ The free Gemini tier has rate limits (check [the pricing page](https://ai.google
 
 The reading is still an unconfirmed possibility, reviewed exactly like a local reading. No clinical claim is made.
 
+**Find all medicines (whole-page scan).** With the vision engine on, the **Find all medicines (AI)** button reads the *entire page at once* and returns the medicine list, instead of detecting and reading one region at a time. Dense clinic forms and multi-prescription daybook pages defeat the region detector (it boxes the header or a whole block instead of each drug line), so the per-region flow matches nothing; reading the page as a whole recovers every name the way a person scanning the sheet would. Each extracted name is run through the same catalog resolver, so matches show the generic and a price link; unmatched names (for example non-Indian brands) are still listed with their written dose. Every line stays an unverified reading to check against the page. One API call per page.
+
 **2. Expanded medicine catalog.** The curated `data/medicines.csv` holds only ~80 names, so most real medicines abstain even when read correctly. `scripts/expand_catalog.py` downloads the MIT-licensed [Indian Medicine Dataset](https://github.com/junioralive/Indian-Medicine-Dataset) (~250,000 products) and writes `data/india_medicines.csv` (git-ignored). On the next start `app.py` merges it with the curated list (curated entries win on a name clash). Only names and a clean single-salt alias are kept; strengths, prices and all clinical fields are dropped. A name match stays a possibility to confirm.
 
 ```bash

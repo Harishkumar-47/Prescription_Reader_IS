@@ -76,11 +76,11 @@ def test_gemini_uses_free_ai_studio_endpoint_and_key():
     def fake_urlopen(request, timeout=None):
         assert request.full_url == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
         assert request.headers["Authorization"] == "Bearer gem-key"
-        assert json.loads(request.data)["model"] == "gemini-flash-latest"
+        assert json.loads(request.data)["model"] == "gemini-3.5-flash-lite"
         return FakeResponse({"choices": [{"message": {"content": "Paracetamol 500"}}]})
 
     engine = VisionRecognizer(provider="gemini")
-    assert engine.model == "gemini-flash-latest"
+    assert engine.model == "gemini-3.5-flash-lite"
     with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gem-key"}, clear=True), \
          mock.patch("urllib.request.urlopen", fake_urlopen):
         text, _ = engine.predict(tiny_png())
@@ -101,3 +101,34 @@ def test_bad_upload_is_rejected_before_any_request():
         with pytest.raises(ValueError):
             engine.predict("not-base64!!")
     assert not called  # validation happens before the network call
+
+
+def test_parse_medicines_tolerates_code_fence_and_prose():
+    raw = ('Here is the list:\n```json\n'
+           '[{"name":"Diclofenac","strength":"50mg","form":"tablet","frequency":"1-0-1","uncertain":false},'
+           '{"name":"","strength":"","form":"","frequency":"","uncertain":false}]\n```')
+    meds = VisionRecognizer._parse_medicines(raw)
+    assert len(meds) == 1  # the empty-name row is dropped
+    assert meds[0] == {"name": "Diclofenac", "strength": "50mg", "form": "tablet",
+                       "frequency": "1-0-1", "uncertain": False}
+
+
+def test_parse_medicines_empty_when_no_array():
+    assert VisionRecognizer._parse_medicines("no medicines legible") == []
+
+
+def test_extract_medicines_whole_page_via_gemini():
+    array = json.dumps([{"name": "Omeprazole", "form": "capsule", "uncertain": True}])
+
+    def fake_urlopen(request, timeout=None):
+        body = json.loads(request.data)
+        assert body["max_tokens"] > 1000  # a list needs more room than one crop
+        assert "JSON array" in body["messages"][0]["content"][1]["text"]
+        return FakeResponse({"choices": [{"message": {"content": array}}]})
+
+    engine = VisionRecognizer(provider="gemini")
+    with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gem-key"}, clear=True), \
+         mock.patch("urllib.request.urlopen", fake_urlopen):
+        meds = engine.extract_medicines(tiny_png())
+    assert meds == [{"name": "Omeprazole", "strength": "", "form": "capsule",
+                     "frequency": "", "uncertain": True}]
