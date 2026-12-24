@@ -256,6 +256,52 @@ def _margin_column(ink, width, drifting=False):
     return result
 
 
+def edge_list(im):
+    """Recover a repeated dash column clipped by the edge of a phone crop."""
+    w,h=im.size
+    if w<300 or h<.65*w:
+        return []
+    ink=local_ink(im,22)
+    strip=ink[:,:w//12]
+    marks=[]
+    for top,end in bands(strip.sum(1),1,2):
+        runs=bands(strip[top:end].sum(0),1,max(1,w//180))
+        if len(runs)!=1:
+            continue
+        left,right=runs[0]
+        if (.013*w<right-left<.064*w and right-left>=2.25*(end-top)
+                and right<strip.shape[1]):
+            marks.append((left,right,(top+end)//2))
+    if len(marks)<3 or min(x for x,_,_ in marks)>1 or max(x for x,_,_ in marks)>.035*w:
+        return []
+    gaps=[b[2]-a[2] for a,b in zip(marks,marks[1:])]
+    if min(gaps)<.15*w or max(gaps)>2.4*min(gaps):
+        return []
+    rows=[]
+    for _,right,y in marks:
+        top,bottom=max(0,y-round(.084*w)),min(h,y+round(.032*w))
+        start=right+max(2,w//180)
+        runs=bands(ink[top:bottom,start:].sum(0),2,round(.023*w))
+        # A short form prefix may be absent on individual rows. Never
+        # resolve an exact product from this incomplete view of the line.
+        name=next(((a,b) for a,b in runs[:2] if b-a>=.14*w),None)
+        if not name:
+            return []
+        a,b=name
+        if start+a>.29*w or start+b>.65*w or a<.015*w:
+            return []
+        extent=bands(ink[top:bottom,start+a:start+b].sum(1),1,max(2,w//120))
+        if not extent:
+            return []
+        pad=max(2,w//110)
+        lo,hi=min(extent,key=lambda span:abs((span[0]+span[1])/2+top-y))
+        y0=max(0,top+lo-pad)
+        y1=min(h,top+hi+pad)
+        rows.append(dict(x=0,y=min(top,y0),w=w,h=max(bottom,y1)-min(top,y0),partial_name=True,
+                         word=dict(x=start+a-pad,y=y0,w=b-a+2*pad,h=y1-y0)))
+    return rows
+
+
 def numbered_regions(im):
     """Propose first words only for repeated markers with a separate right column."""
     w,h=im.size
@@ -339,7 +385,7 @@ def lines(im, *, prefer_list=True):
     h,w=ink.shape
     if not .0004<ink.mean()<.42:
         return []
-    marked=(list_regions(ink) or numbered_regions(im) or margin_regions(im)) if prefer_list else []
+    marked=(list_regions(ink) or numbered_regions(im) or margin_regions(im) or edge_list(im)) if prefer_list else []
     if marked:
         return marked
     result=[]

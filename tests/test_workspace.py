@@ -1007,3 +1007,27 @@ def test_shifted_number_column_preserves_row_and_isolates_word():
     # A single long stroke across the left margin is not a compact marker.
     draw.rectangle((0,135,120,185),fill="black")
     assert not pages.margin_regions(im)
+
+
+def test_clipped_dash_column_handles_optional_form_prefix():
+    from scripts.page_metrics import overlap
+    im=Image.new("RGB",(720,760),"white")
+    draw=ImageDraw.Draw(im)
+    expected=[]
+    for i,y in enumerate([85,345,585]):
+        x=16-8*i
+        draw.line((x,y,x+29-i*6,y-2),width=4,fill="black")
+        a=140 if i!=1 else 74
+        if i!=1:
+            draw.text((70,y-37),"T.",font_size=40,fill="black")
+        draw.text((a,y-37),"Example",font_size=40,fill="black")
+        draw.text((414,y-37),"20",font_size=40,fill="black")
+        draw.text((147,y+46),"Practice only",font_size=30,fill="black")
+        expected.append([a,y-31,149,40])
+    rows=pages.lines(im)
+    assert len(rows)==3
+    for row,target in zip(rows,expected):
+        assert row["partial_name"] and row["w"]==im.width
+        assert overlap(target,[row["word"][k] for k in "xywh"])>=.5
+    assert not pages.edge_list(im.crop((0,0,720,550)))
+    assert len(pages.lines(im,prefer_list=False))>3
