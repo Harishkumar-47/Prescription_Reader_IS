@@ -213,19 +213,28 @@ def margin_regions(im):
     if w<180 or h<w*.55:
         return []
     ink=local_ink(im,28)
-    marks=bands(ink[:,:w//10].sum(1),1,max(2,w//250))
+    # A phone photo can shift the marker column progressively to the right.
+    # Only retry with a wider search if the compact layout failed.
+    return _margin_column(ink,w//10) or _margin_column(ink,w//5,drifting=True)
+
+
+def _margin_column(ink, width, drifting=False):
+    h,w=ink.shape
+    marks=bands(ink[:,:width].sum(1),1,max(2,w//250))
     result=[]
     for top,end in marks:
         height=end-top
         if not .045*w<=height<=.17*w:
             continue
-        mark=bands(ink[top:end,:w//9].sum(0),1,w//60)
+        mark=bands(ink[top:end,:w//4 if drifting else w//9].sum(0),1,w//100 if drifting else w//60)
         if not mark or mark[0][1]-mark[0][0]<.4*height:
             continue
+        if drifting and (mark[0][1]-mark[0][0]>1.75*height or mark[0][0]>=width):
+            return []
         # Require a distinct writing block after the marker and any prefix.
         # A stroke reaching through to a second column is unsafe to isolate.
         runs=bands(ink[top:end].sum(0),1,w//60)
-        name=next(((a,b) for a,b in runs if a>.18*w and b-a>.12*w),None)
+        name=next(((a,b) for a,b in runs if a>.18*w and b-a>(.1 if drifting else .12)*w),None)
         if not name:
             return []
         a,b=name

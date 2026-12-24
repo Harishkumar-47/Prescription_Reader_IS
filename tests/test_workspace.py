@@ -985,3 +985,25 @@ def test_brand_reference_cannot_supply_variant_or_inherit_suffix(app,name):
     assert row["product"] is None and not row["options"]
     variant=catalog.resolve(app.store,app.matcher,name+" Plus")
     assert not variant["information"] and not variant["product"]
+
+
+def test_shifted_number_column_preserves_row_and_isolates_word():
+    from scripts.page_metrics import overlap
+    im=Image.new("RGB",(600,540),"white")
+    draw=ImageDraw.Draw(im)
+    expected=[]
+    for i in range(5):
+        x,y=42+10*i,60+100*i
+        draw.ellipse((x,y-19,x+39,y+19),outline="black",width=3)
+        draw.text((129,y-20),"T.",font_size=32,fill="black")
+        draw.text((200,y-20),"Example",font_size=32,fill="black")
+        draw.text((417,y-20),"SR 20",font_size=32,fill="black")
+        expected.append([200,y-16,130,32])
+    entries=pages.lines(im)
+    assert len(entries)==len(expected)
+    for entry,target in zip(entries,expected):
+        assert entry["partial_name"] and entry["w"]==im.width
+        assert overlap(target,[entry["word"][k] for k in "xywh"])>=.5
+    # A single long stroke across the left margin is not a compact marker.
+    draw.rectangle((0,135,120,185),fill="black")
+    assert not pages.margin_regions(im)
