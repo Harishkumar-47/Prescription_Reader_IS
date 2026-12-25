@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS patient(id INTEGER PRIMARY KEY, username TEXT UNIQUE,
 CREATE TABLE IF NOT EXISTS session(digest BLOB PRIMARY KEY, patient_id INTEGER REFERENCES patient, expires INTEGER);
 CREATE TABLE IF NOT EXISTS patient_profile(
  patient_id INTEGER PRIMARY KEY REFERENCES patient ON DELETE CASCADE,
- full_name TEXT, phone TEXT, email TEXT, doctor_details TEXT, treatment TEXT, recovery BLOB);
+ full_name TEXT, phone TEXT, email TEXT, doctor_details TEXT, treatment TEXT);
 CREATE TABLE IF NOT EXISTS doctor(id INTEGER PRIMARY KEY, name TEXT, clinic TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS prescription(id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id INTEGER NOT NULL REFERENCES patient, doctor_id INTEGER REFERENCES doctor, created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS prescription_item(id INTEGER PRIMARY KEY, prescription_id INTEGER REFERENCES prescription ON DELETE CASCADE, product_id TEXT REFERENCES product, original TEXT, dose TEXT, frequency TEXT, duration TEXT, route TEXT, evidence TEXT, review_state TEXT);
@@ -41,22 +41,34 @@ def text(value, limit=100):
 
 
 def authenticate(db, action, payload):
-    username = text(payload.get("username"),48).lower()
+    name = text(payload.get("name", payload.get("username")),100)
+    username = name.lower()
     password = payload.get("password")
-    if not re.fullmatch("[a-z0-9_.-]{3,48}",username) or not isinstance(password,str) or not 12<=len(password)<=256:
-        raise ValueError("Use a 3–48 character username and a 12–256 character password.")
+    if not isinstance(password,str) or not password:
+        raise ValueError("Enter a password.")
     row = db.execute("SELECT id,salt,verifier FROM patient WHERE username=?",(username,)).fetchone()
+    if row is None:
+        # Older accounts stored the login name and full name separately.
+        profiles = db.execute(
+            "SELECT p.id,p.salt,p.verifier,f.full_name FROM patient p "
+            "JOIN patient_profile f ON f.patient_id=p.id WHERE f.full_name IS NOT NULL"
+        )
+        matches = [profile for profile in profiles if profile["full_name"].strip().casefold() == name.casefold()]
+        if matches and action=="register":
+            raise ValueError("That account name is already in use.")
+        if len(matches)==1:
+            row = matches[0]
     salt = row["salt"] if row else secrets.token_bytes(16)
     hashed = hashlib.scrypt(password.encode(),salt=salt,n=32768,r=8,p=1,maxmem=67108864)
     if action=="register":
         if row:
-            raise ValueError("Username unavailable.")
+            raise ValueError("That account name is already in use.")
         uid = db.execute("INSERT INTO patient(username,salt,verifier,role) VALUES(?,?,?,'patient')",
                          (username,salt,hashed)).lastrowid
     elif row and hmac.compare_digest(row["verifier"],hashed):
         uid=row["id"]
     else:
-        raise ValueError("Invalid credentials.")
+        raise ValueError("Name or password is incorrect. For an existing account, you can also enter your original sign-in name.")
     token=secrets.token_urlsafe(32)
     db.execute("INSERT INTO session VALUES(?,?,?)",(token_hash(token),uid,int(time.time())+28800))
     return token
@@ -78,44 +90,24 @@ def profile(db, uid, values=None):
     return {k:row[k] or "" if row else "" for k in PROFILE_FIELDS}
 
 
-def issue_code(db,uid):
-    code=secrets.token_urlsafe(24)
-    db.execute("INSERT INTO patient_profile(patient_id,recovery) VALUES(?,?) "
-               "ON CONFLICT(patient_id) DO UPDATE SET recovery=excluded.recovery",(uid,token_hash(code)))
-    return code
-
-
 def account(store, token, action, payload):
     with store.connect() as db:
         db.row_factory=sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        db.execute("DELETE FROM session WHERE expires<=?",(int(time.time()),))
+        now = int(time.time())
         key=token_hash(token)
-        if action=="reset":
-            username=text(payload.get("username"),48).lower()
-            password=text(payload.get("password"),256)
-            if len(password)<12 or password!=payload["password"]:
-                raise ValueError("Use at least 12 characters without surrounding spaces.")
-            code=text(payload.get("code"),100)
-            row=db.execute("UPDATE patient_profile SET recovery=NULL WHERE recovery=? AND "
-                           "patient_id=(SELECT id FROM patient WHERE username=?) RETURNING patient_id",
-                           (token_hash(code),username)).fetchone()
-            if not row:
-                raise ValueError("Invalid username or recovery code.")
-            salt=secrets.token_bytes(16)
-            verifier=hashlib.scrypt(password.encode(),salt=salt,n=32768,r=8,p=1,maxmem=67108864)
-            db.execute("UPDATE patient SET salt=?,verifier=? WHERE id=?",(salt,verifier,row[0]))
-            db.execute("DELETE FROM session WHERE patient_id=?",(row[0],))
-            return {"reset":True}
         if action in ("login","register","logout"):
+            db.execute("DELETE FROM session WHERE expires<=?",(now,))
             db.execute("DELETE FROM session WHERE digest=?",(key,))
             result={"cookie":"" if action=="logout" else authenticate(db,action,payload)}
             if action=="register":
                 uid=db.execute("SELECT patient_id FROM session WHERE digest=?",(token_hash(result["cookie"]),)).fetchone()[0]
-                profile(db,uid,payload)
-                result["recovery_code"]=issue_code(db,uid)
+                values = dict(payload)
+                if "name" in payload:
+                    values["full_name"] = payload["name"]
+                profile(db,uid,values)
             return result
-        user=db.execute("SELECT patient.id,username,role FROM session JOIN patient ON patient.id=session.patient_id WHERE digest=?",(key,)).fetchone()
+        user=db.execute("SELECT patient.id,username,role FROM session JOIN patient ON patient.id=session.patient_id WHERE digest=? AND expires>?",(key,now)).fetchone()
         doctors=[dict(r) for r in db.execute("SELECT id,name,clinic,specialization FROM doctor WHERE active")]
         if action=="me":
             return {"user":dict(user) if user else None,"doctors":doctors}
@@ -124,13 +116,6 @@ def account(store, token, action, payload):
         uid=user["id"]
         if action=="profile":
             return profile(db,uid,payload if payload.get("save") is True else None)
-        if action=="recovery":
-            record=db.execute("SELECT salt,verifier FROM patient WHERE id=?",(uid,)).fetchone()
-            supplied=payload.get("password")
-            if not isinstance(supplied,str) or len(supplied)>256 or not hmac.compare_digest(
-                    hashlib.scrypt(supplied.encode(),salt=record[0],n=32768,r=8,p=1,maxmem=67108864),record[1]):
-                raise ValueError("Check your current password.")
-            return {"recovery_code":issue_code(db,uid)}
         if action=="history":
             records=[]
             for row in db.execute("SELECT * FROM prescription WHERE patient_id=? ORDER BY id DESC LIMIT 100",(uid,)):

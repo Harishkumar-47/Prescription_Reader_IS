@@ -1051,14 +1051,19 @@ def test_greedy_limit_blocks_incomplete_identity_and_instructions(app):
     assert context["truncated"] and not context["fields"]
 
 
-def test_private_profile_and_recovery(app):
+def test_private_profile_and_name_sign_in(app):
     def call(token, action, **payload):
         return app.workspace.dispatch("/api/account/"+action,payload,token)
 
-    credentials=dict(username="person", password="sample-local-password")
-    created=call("","register",**credentials,full_name="Sample")
+    credentials=dict(name="Sample Person", password="x")
+    created=call("","register",**credentials)
     first=created["cookie"]
-    assert call(first,"profile")["full_name"]=="Sample"
+    assert call(first,"profile")["full_name"]=="Sample Person"
+    assert "recovery_code" not in created
+    with pytest.raises(ValueError, match="already in use"):
+        call("","register",name="sample person",password="y")
+    with pytest.raises(ValueError, match="Enter a password"):
+        call("","register",name="Empty Test",password="")
     profile=dict(full_name="Sample",phone="+91 00000 00000",email="test@example.org",
                  doctor_details="Example doctor",treatment="Test")
     assert call(first,"profile",save=True,**profile)==profile
@@ -1068,20 +1073,10 @@ def test_private_profile_and_recovery(app):
         call("","profile")
     with pytest.raises(ValueError):
         call(first,"profile",save=True,email="not valid")
-    with pytest.raises(ValueError):
-        call(first,"recovery",password="incorrect")
-    replacement=call(first,"recovery",password=credentials["password"])["recovery_code"]
-    reset=dict(username="person",password="replacement-password")
-    with pytest.raises(ValueError):
-        call("","reset",code=created["recovery_code"],**reset)
-    call("","reset",code=replacement,**reset)
-    with pytest.raises(ValueError):
-        call("","reset",code=replacement,**reset)
+    call(first,"logout")
     assert not call(first,"me")["user"]
     assert call(other,"me")["user"]
-    with pytest.raises(ValueError):
-        call("","login",**credentials)
-    token=call("","login",**reset)["cookie"]
+    token=call("","login",name="sample person",password="x")["cookie"]
     assert call(token,"profile")==profile
 
 
@@ -1107,3 +1102,78 @@ def test_vision_bulk_form_name_is_not_a_monograph(app):
     assert capsule["listing"]=="Example 25mg Capsule"
     assert not capsule["product"] and not capsule["information"]
     assert not ointment["listing"]
+
+
+def test_label_lookup_requires_compatible_catalog_match(app, monkeypatch):
+    from prescription import drug_labels
+
+    checked = []
+    monkeypatch.setattr(drug_labels, "lookup", lambda ingredient, form:
+                        checked.append((ingredient, form)) or {"status": "found"})
+    app.catalog_ingredients[drug_labels.product_key("Allegra 120mg Tablet")] = {"Fexofenadine"}
+    details = app.workspace.medicine_details
+    assert details({"text": "Allegra 120 mg tablet"})["status"] == "found"
+    assert details({"text": "Dolo 650 mg tablet"})["status"] == "ingredient"
+    assert details({"text": "Allegra 150 mg tablet"})["status"] == "no_match"
+    assert details({"text": "Dolo 650 mg ointment"})["status"] == "no_match"
+    assert details({"text": "Dollo 650 mg tablet"})["status"] == "no_match"
+    app.catalog_ingredients["example 1% ointment"] = {"Clotrimazole"}
+    assert details({"text": "Example 1% ointment"})["status"] == "no_match"
+    assert details({"text": "Example 1% ointment topical"})["status"] == "found"
+    assert checked == [("Fexofenadine", "tablet"), ("Clotrimazole", "ointment")]
+
+
+def test_drug_label_selects_single_ingredient_ndc_and_cites_label(monkeypatch):
+    from prescription import drug_labels
+
+    product = {"generic_name": "Acetaminophen", "dosage_form": "TABLET", "route": ["ORAL"],
+               "active_ingredients": [{"name": "ACETAMINOPHEN"}],
+               "marketing_category": "ANDA", "product_ndc": "12345-123"}
+    label = {"set_id": "015a6179-bacb-452d-b594-4de628ddc11d", "purpose": ["Fixture use."],
+             "openfda": {"route": ["ORAL"], "substance_name": ["ACETAMINOPHEN"],
+                         "product_ndc": ["12345-123"]}}
+
+    def query(dataset, search, limit):
+        if dataset == "ndc":
+            assert 'route:"ORAL"' in search
+            return [dict(product, dosage_form="OINTMENT"), product]
+        return [dict(label, openfda=dict(label["openfda"], substance_name=["CODEINE", "ACETAMINOPHEN"])), label]
+
+    monkeypatch.setattr(drug_labels, "query", query)
+    drug_labels.fetch.cache_clear()
+    try:
+        assert drug_labels.lookup("Paracetamol", "tablet") == {
+            "status": "found",
+            "label": {"ingredient": "acetaminophen", "form": "tablet",
+                      "details": {"uses": ["Fixture use."], "side_effects": [], "warnings": []},
+                      "source_url": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=" + label["set_id"]},
+        }
+    finally:
+        drug_labels.fetch.cache_clear()
+
+
+def test_legacy_account_can_sign_in_with_saved_full_name(app):
+    def call(action, token="", **payload):
+        return app.workspace.dispatch("/api/account/"+action,payload,token)
+
+    old = call("register", username="legacy-logon", full_name="Example Person", password="test-password")["cookie"]
+    with pytest.raises(ValueError, match="Name or password is incorrect"):
+        call("login", name="Example Person", password="incorrect")
+    with pytest.raises(ValueError, match="already in use"):
+        call("register", name="example person", password="x")
+    signed_in = call("login", name="  EXAMPLE PERSON  ", password="test-password")["cookie"]
+    assert call("me", signed_in)["user"] == call("me", old)["user"]
+    assert call("login", name="legacy-logon", password="test-password")["cookie"]
+
+
+def test_near_spelling_shows_sourced_candidate_uses(app):
+    details = app.workspace.medicine_details
+    result = details({"text": "Cabugolin 0.25 mg tablet"})
+    assert result["status"] == "candidate"
+    assert result["candidate"] == "Cabgolin"
+    assert result["ingredient"] == "Cabergoline"
+    assert "high prolactin" in result["information"]["uses"]
+    assert "medlineplus.gov" in result["information"]["information_source"]
+    assert details({"text": "Cabgolin 0.25 mg tablet"})["status"] == "ingredient"
+    for text in ["Cabugolin 0.75 mg tablet", "Cabugolin 0.25 mg capsule", "Cabugolin tablet"]:
+        assert details({"text": text})["status"] == "no_match"

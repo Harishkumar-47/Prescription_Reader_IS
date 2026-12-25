@@ -131,6 +131,17 @@
       "country": "GB",
       "type": "ingredient guidance",
       "review": "reviewed extract"
+    },
+    {
+      "id": "sun-india-cabgolin",
+      "url": "https://sunpharma.com/india-products/",
+      "publisher": "Sun Pharmaceutical Industries Ltd.",
+      "revision": "India Products, Cabgolin 0.25 mg and 0.5 mg tablets",
+      "retrieved": "2026-12-25",
+      "rights": "Public manufacturer list. Limited factual extract.",
+      "country": "IN",
+      "type": "manufacturer product list",
+      "review": "reviewed extract"
     }
   ],
   "products": [
@@ -256,6 +267,28 @@
       "composition": {
         "Pantoprazole": "40 mg"
       }
+    },
+    {
+      "id": "in-cabgolin-025",
+      "brand": "Cabgolin",
+      "strength": "0.25 mg",
+      "form": "tablet",
+      "manufacturer": "Sun Pharmaceutical Industries Ltd.",
+      "composition": {
+        "Cabergoline": "0.25 mg"
+      },
+      "source": "sun-india-cabgolin"
+    },
+    {
+      "id": "in-cabgolin-05",
+      "brand": "Cabgolin",
+      "strength": "0.5 mg",
+      "form": "tablet",
+      "manufacturer": "Sun Pharmaceutical Industries Ltd.",
+      "composition": {
+        "Cabergoline": "0.5 mg"
+      },
+      "source": "sun-india-cabgolin"
     }
   ],
   "clinical": [

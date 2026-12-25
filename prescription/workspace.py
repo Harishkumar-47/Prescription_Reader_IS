@@ -1,11 +1,12 @@
 """Stateless analysis with explicit opt-in storage handled separately."""
 from PIL import ImageOps
 import hashlib
+import json
 import threading
 import re
 from pathlib import Path
 
-from prescription import accounts, catalog, pages
+from prescription import accounts, catalog, drug_labels, pages
 from prescription.reference import normalize_name
 
 
@@ -42,6 +43,8 @@ class Workspace:
     def dispatch(self, path, payload, token):
         if not isinstance(payload,dict):
             raise ValueError("Expected an object.")
+        if path=="/api/medicine-details":
+            return self.medicine_details(payload)
         if path=="/api/catalog-prefix":
             return catalog.browse_prefix(self.app.store,payload.get("prefix"),payload.get("form",""),payload.get("evidence",""))
         if path=="/api/instruction":
@@ -70,7 +73,7 @@ class Workspace:
                 raise ValueError("Product no longer available.")
             return {"product":product,"catalog":catalog.snapshot(self.app.store)}
         if path.startswith("/api/account/"):
-            if not self.signins.acquire(False):
+            if not self.signins.acquire(timeout=3):
                 raise RuntimeError("Account busy. Retry shortly.")
             try:
                 return accounts.account(self.app.store,token,path.removeprefix("/api/account/"),payload)
@@ -181,6 +184,97 @@ class Workspace:
                 item["error"]="Check this line manually"
         return evidence
 
+    @staticmethod
+    def medicine_text(name, strength, form):
+        # Vision can repeat a number in the brand and strength fields.
+        # Only collapse it when the separately transcribed strength agrees.
+        if strength:
+            amount = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:mg|mcg|g)", strength, re.I)
+            if amount and name.endswith(" " + amount[1]):
+                name = name[:-(len(amount[1]) + 1)]
+            elif name.casefold().endswith(" " + strength.casefold()):
+                strength = ""
+        if form and name.casefold().endswith(" " + form.casefold()):
+            form = ""
+        return " ".join(part for part in (name, strength, form) if part)
+
+    def medicine_details(self, payload):
+        raw = payload.get("text")
+        if not isinstance(raw, str) or not raw.strip() or len(raw) > 240:
+            raise ValueError("Invalid medicine reading.")
+        name, fields, spans = catalog.parse_spans(raw)
+        form_values = fields.get("form", [])
+        if fields.get("release") or len(form_values) > 1:
+            return {"status": "no_match"}
+        form = catalog.canonical(form_values[0]) if form_values else ""
+        # Disabled records must not resurface from the bulk list.
+        with self.app.store.connect() as db:
+            disabled = db.execute(
+                "SELECT p.identity FROM product p JOIN source s ON p.source_id=s.id "
+                "WHERE p.enabled=0 OR s.enabled=0"
+            )
+            if any(normalize_name(name) in {normalize_name(value) for value in
+                   catalog.product_names(json.loads(identity))} for identity, in disabled):
+                return {"status": "no_match"}
+
+        row = catalog.resolve(self.app.store, self.app.matcher, raw)
+        if row.get("reason") == "no compatible formulation" or row["status"] == "unsupported":
+            return {"status": "no_match"}
+        candidate = row.get("suggestion_product")
+        if candidate and len(row.get("spelling_edits", [])) == 1:
+            reference = self.ingredient_reference(candidate)
+            if reference:
+                return {"status": "candidate", **reference}
+        if row.get("product"):
+            reference = self.ingredient_reference(row["product"])
+            if reference:
+                return {"status": "ingredient", **reference}
+        products = catalog.products(self.app.store)
+        identities = [products[option["id"]]["identity"] for option in row["options"]
+                      if option["id"] in products]
+        if identities:
+            if any(len(item["composition"]) != 1 or item.get("release") for item in identities):
+                return {"status": "no_match"}
+            ingredients = {next(iter(item["composition"])) for item in identities}
+            forms = {catalog.canonical(item["form"]) for item in identities}
+            if not form and len(forms) == 1:
+                form = next(iter(forms))
+        else:
+            # Use the full listing. Unknown strengths, lookalike names and
+            # combination products cannot borrow an ingredient from a neighbor.
+            listing_text = raw
+            for span in reversed(spans):
+                if span["field"] == "route":
+                    listing_text = listing_text[:span["start"]] + " " + listing_text[span["end"]:]
+            ingredients = self.app.catalog_ingredients.get(drug_labels.product_key(listing_text), set())
+        if len(ingredients) != 1 or form not in drug_labels.FORMS:
+            return {"status": "no_match"}
+        route, _ = drug_labels.FORMS[form]
+        route_values = fields.get("route", [])
+        if route_values and [catalog.canonical(value) for value in route_values] != [route.lower()]:
+            return {"status": "no_match"}
+        if route == "TOPICAL" and not route_values and not (
+            identities and all(catalog.canonical(item.get("route") or "") == "topical" for item in identities)
+        ):
+            return {"status": "no_match"}
+        if any(item.get("route") and catalog.canonical(item["route"]) != route.lower() for item in identities):
+            return {"status": "no_match"}
+        return drug_labels.lookup(next(iter(ingredients)), form)
+
+    def ingredient_reference(self, product):
+        identity = product["identity"]
+        if len(identity["composition"]) != 1:
+            return None
+        ingredient = next(iter(identity["composition"]))
+        info = self.app.store.lookup_information(ingredient)
+        if not info or not info.get("uses") or not info.get("information_source"):
+            return None
+        return {
+            "candidate": identity["brand"], "ingredient": ingredient,
+            "strength": identity["strength"], "form": identity["form"],
+            "information": info, "product_source": product["sources"]["identity"]["url"],
+        }
+
     def scan_page(self,value):
         """Read the whole page at once and resolve each medicine name.
 
@@ -201,14 +295,14 @@ class Workspace:
             row=catalog.resolve(self.app.store,self.app.matcher,raw)
             uncertain=med.get("uncertain") is not False
             candidate=row.get("candidate")
-            exact=candidate and candidate.casefold()==observed["name"].casefold()
+            exact=candidate and normalize_name(candidate)==normalize_name(catalog.parse(raw)[0])
             supported=exact and not uncertain
             # The larger Indian list includes full strings such as "Brand 10mg
             # Capsule". A literal listing is spelling evidence only.
             listing=None
             if not uncertain and row.get("reason")!="no compatible formulation" and observed["form"]:
                 listing=self.app.matcher.names.get(normalize_name(raw))
-            medicines.append({**observed,"uncertain":uncertain,"listing":listing,
+            medicines.append({**observed,"reference_text":raw,"uncertain":uncertain,"listing":listing,
                               "status":"needs review" if uncertain else row["status"],
                               "candidate":candidate or row.get("suggestion"),
                               "information":row.get("information") if supported else None,

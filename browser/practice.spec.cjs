@@ -1,6 +1,7 @@
 // Local-only diagnostic. Labels stay in the test runner and never enter the app.
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
+const {signInFixture}=require('./session.cjs');
 const path=require('node:path');
 
 test('eight practice crops through real UI',async({page},testInfo)=>{
@@ -13,7 +14,9 @@ test('eight practice crops through real UI',async({page},testInfo)=>{
     .map(line=>/^(0[1-8]\.(?:jpg|png))\s+(.+)$/.exec(line)).filter(Boolean);
   expect(new Set(labels.map(m=>m[1].slice(0,2))).size).toBe(8);
   expect(labels.length).toBe(8);
+  await signInFixture(page);
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   const records=[];
   for(const [,file,label] of labels){
     await page.locator('#files').setInputFiles(path.join(folder,file));

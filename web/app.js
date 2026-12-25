@@ -137,6 +137,7 @@ function pagePreview(source){
   return reduced;
 }
 async function load(files){
+  if(!session?.user)return;
   closeCamera();
   return work(async signal=>{
     showMobileView("preview");reviewToggled=false;
@@ -443,12 +444,56 @@ function scanVision(box=null){
     msg(issues.length?issues.join(" ")+" Previous readings are retained.":"Check each reading against the prescription before use.");
   });
 }
+const visionReferences=new WeakMap();
+let visionReferenceQueue=Promise.resolve();
+
+function visionReference(medicine){
+  if(!visionReferences.has(medicine)){
+    const text=medicine.reference_text||[medicine.name,medicine.strength,medicine.form].filter(Boolean).join(" ");
+    const request=visionReferenceQueue.then(()=>{
+      if(!scans.includes(medicine))return {status:"no_match"};
+      return api("/api/medicine-details",{text});
+    }).catch(()=>({status:"unavailable"}));
+    visionReferences.set(medicine,request);
+    visionReferenceQueue=request;
+  }
+  return visionReferences.get(medicine);
+}
+
+function showVisionUses(card,medicine,local){
+  if(medicine.uncertain){
+    el(card,"span","Uses unavailable until the medicine name is clear.");
+    return;
+  }
+  if(local.uses){
+    el(card,"span","Uses · "+local.uses,"medicine-uses");
+    return;
+  }
+
+  const summary=el(card,"span","Looking up uses…","medicine-uses");
+  summary.setAttribute("aria-live","polite");
+  visionReference(medicine).then(result=>{
+    let uses,label;
+    if(result.status==="candidate"||result.status==="ingredient"){
+      uses=result.information.uses;
+      label=result.status==="candidate"?"Possible match · "+result.candidate+" (unconfirmed) · Uses":"Uses of "+result.ingredient;
+    }else if(result.status==="found"){
+      uses=result.label.details.uses?.join(" ");
+      label="Uses · U.S. reference for "+result.label.ingredient;
+    }
+    if(uses)summary.textContent=label+" · "+uses;
+    else if(result.status==="unavailable")summary.textContent="Uses lookup temporarily unavailable.";
+    else summary.textContent="No sourced uses available for this reading.";
+  });
+}
+
 function visionCards(){
   const list=$("pageScan");list.replaceChildren();
   $("pageScanArea").hidden=$("saveArea").hidden=!scans.length;
   $("empty").hidden=!!scans.length;
   $("resultCount").textContent=scans.length?scans.length+" to review · Select a name for details":"";
   for(const m of scans){
+    const local=m.product?.clinical||m.information||{};
     const b=button(list,"",()=>{
       show(m.page-1);
       const d=$("detail"),f=$("facts");f.replaceChildren();
@@ -459,11 +504,15 @@ function visionCards(){
       if(m.product||m.information){
         el(f,"h3","Reference information · "+m.candidate);
         el(f,"p","Check the exact product and formulation with a pharmacist.");
-        referenceDetails(f,m.product,m.product?.clinical||m.information||{});
+        referenceDetails(f,m.product,local);
       }else{
-        el(f,"p",m.uncertain?"The handwriting is unclear. Try a closer crop or check with the prescriber.":"No verified information available for this reading.");
+        if(m.uncertain)el(f,"p","The handwriting is unclear. Try a closer crop or check with the prescriber.");
         if(m.listing)el(f,"p","Catalog spelling · "+m.listing+" · name only, product unconfirmed");
         else if(m.candidate&&m.candidate!==m.name)el(f,"p","Possible spelling · "+m.candidate+" (unconfirmed)");
+      }
+      if(!m.uncertain){
+        const text=m.reference_text||[m.name,m.strength,m.form].filter(Boolean).join(" ");
+        showDrugLabel(f,text,local,()=>visionReference(m));
       }
       button(f,"Try a closer crop",()=>{d.close();showMobileView("preview");$("manual").onclick();canvas.focus()});
       $("back").onclick=()=>d.close();d.onclose=()=>b.focus();d.showModal();d.scrollTop=0;
@@ -473,6 +522,7 @@ function visionCards(){
     el(b,"strong",m.name);
     const extra=[m.form,m.strength,m.frequency].filter(Boolean).join(" · ");
     if(extra)el(b,"span",extra);
+    showVisionUses(b,m,local);
   }
 }
 function unchanged(row,layout,regions,page){
@@ -850,6 +900,53 @@ function compareCrop(row,n){
   });
 }
 
+function showDrugLabel(parent,text,local,lookup=()=>api("/api/medicine-details",{text})){
+  if(!text||(!session?.user))return;
+  if(local.uses&&local.precautions&&(local.common_effects||local.serious_effects))return;
+  const section=el(parent,"section","","drug-label");
+  const status=el(section,"p","Looking up a drug label…");
+  status.setAttribute("role","status");
+  lookup().then(result=>{
+    if(result.status==="no_match"){
+      status.textContent="No verified reference for this reading. Check the original name or try a closer crop.";
+      return;
+    }
+    if(!result.status){section.remove();return}
+    if(result.status==="candidate"||result.status==="ingredient"){
+      section.replaceChildren();
+      if(result.status==="candidate"){
+        el(section,"h3","Possible match · "+[result.candidate,result.strength,result.form].filter(Boolean).join(" "));
+        el(section,"p","Unconfirmed. Check the medicine name with your pharmacist before relying on this information.");
+      }
+      el(section,"h3","About "+result.ingredient);
+      for(const [key,title] of Object.entries({uses:"Uses",common_effects:"Common side effects",serious_effects:"Serious side effects",precautions:"Precautions"})){
+        if(result.information[key]){
+          el(section,"strong",title);
+          el(section,"p",result.information[key]);
+        }
+      }
+      for(const url of result.information.information_source.split(" | "))link(section,url,"Ingredient information source");
+      link(section,result.product_source,"Manufacturer’s product listing");
+      return;
+    }
+    if(result.status!=="found"){
+      status.textContent=result.status==="unavailable"?"The drug information API is temporarily unavailable.":"No compatible drug label was found.";
+      return;
+    }
+    const label=result.label;
+    section.replaceChildren();
+    el(section,"h3","U.S. drug label · "+label.ingredient);
+    el(section,"p","Reference for the ingredient and form. The U.S. product and strength may differ from this prescription.");
+    for(const [key,title] of Object.entries({uses:"Uses",side_effects:"Reported side effects",warnings:"Warnings and precautions"})){
+      const snippets=label.details[key];
+      if(snippets?.length){
+        el(section,"strong",title);
+        for(const snippet of snippets)el(section,"p",snippet);
+      }
+    }
+    link(section,label.source_url,"Read the full label on DailyMed");
+  }).catch(()=>{status.textContent="The drug information API is temporarily unavailable."});
+}
 function referenceDetails(f,record,info,possible){
     const id=record?.identity||{};
     if(info.scope)el(f,"p",info.scope);
@@ -961,6 +1058,10 @@ function details(row,n,view=null,reading=false){
     if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
     if(view||alternative||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
     referenceDetails(f,record,info,view||alternative);
+    if(!reading&&!view&&!reference&&!row.error&&!String(row.reason||"").includes("disagreement")&&
+       (row.selection||row.candidate&&row.status==="candidate identified")){
+      showDrugLabel(f,row.correction||row.raw_text,info);
+    }
   }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   if(reading){
     previewRow=row;
@@ -1131,7 +1232,7 @@ function details(row,n,view=null,reading=false){
   }
 }
 $("save").onclick=async()=>{
-  if(!session.user)return $("accountLink").click();
+  if(!session.user)return signInToSave();
   $("save").disabled=true;
   const reviewed=vision?scans.map(m=>({
     raw_text:m.name,page:m.page,box:m.box,candidate:m.candidate,status:"review required",
@@ -1141,47 +1242,46 @@ $("save").onclick=async()=>{
     possibleInstructions:notes.map(({box,raw_text,secondary,correction,fields,correctedFrequency})=>({box,raw_text,secondary,correction,frequency:correctedFrequency??fields.frequency}))}));
   try{await account("save",{items:reviewed,doctor:Number($("doctor").value),issued_on:$("issuedOn").value,consent:true});location.assign("/history")}
   catch(e){
-    if(e.message.includes("Sign in")){session.user=null;$("accountLink").textContent="Sign in"}
+    if(e.message.includes("Sign in")){
+      session.user=null;
+      showAccountLinks(null);
+      signInToSave();
+    }
     msg(e.message);$("save").disabled=false;
   }
 };
 
-function displayCode(parent,code){
-  el(parent,"h3","Save your recovery code");
-  el(parent,"p","Keep this one-time code somewhere private. You’ll need it if you forget your password.");
-  el(parent,"code",code);
-}
-function authUI(parent,done,mode="login",notice=""){
+function authUI(parent,done,mode="login"){
   parent.replaceChildren();
-  const register=mode==="register",reset=mode==="reset";
-  const title=register?"Create account":reset?"Reset password":"Sign in";
-  el(parent,"h2",title);
-  if(notice)el(parent,"p",notice);
+  const register=mode==="register";
+  const title=register?"Create account":"Sign in";
+  el(parent,parent===$("auth")?"h1":"h2",title);
   const form=el(parent,"form");
-  const full=register?field(form,"Full name"):null;
-  const username=field(form,"Username");username.autocomplete="username";username.required=true;
-  const code=reset?field(form,"Recovery code"):null;
-  const password=field(form,(reset?"New password":"Password")+" · at least 12 characters","password");
-  password.autocomplete=mode==="login"?"current-password":"new-password";
-  password.required=true;password.minLength=12;
-  const error=el(form,"p");error.setAttribute("role","alert");
+  const name=field(form,"Name");
+  name.autocomplete="username";
+  name.required=true;
+  name.maxLength=100;
+  const password=field(form,"Password","password");
+  password.autocomplete=register?"new-password":"current-password";
+  password.required=true;
+  const error=el(form,"p");
+  error.setAttribute("role","alert");
   const submit=el(form,"button",title,"primary");
-  form.onsubmit=async e=>{
-    e.preventDefault();submit.disabled=true;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    submit.disabled=true;
     try{
-      const result=await account(mode,{username:username.value,password:password.value,full_name:full?.value,code:code?.value});
-      if(reset)return authUI(parent,done,"login","Password reset. Sign in and create a new recovery code in your profile.");
+      await account(mode,{name:name.value,password:password.value});
       session=await account("me");
-      $("accountLink").textContent=session.user.username;
-      if(register){
-        parent.replaceChildren();displayCode(parent,result.recovery_code);
-        button(parent,"Continue",done);
-      }else done();
-    }catch(err){error.textContent=err.message;submit.disabled=false}
+      if(!session.user)throw Error("Your browser did not keep the sign-in session. Allow cookies for this site and try again.");
+      done();
+    }catch(err){
+      error.textContent=err.message;
+      submit.disabled=false;
+    }
   };
   const nav=el(parent,"div","","row");
-  for(const [key,label] of Object.entries({login:"Sign in",register:"Create account",reset:"Forgot password?"}))
-    if(mode!==key)button(nav,label,()=>authUI(parent,done,key)).className="link";
+  button(nav,register?"Sign in":"Create account",()=>authUI(parent,done,register?"login":"register")).className="link";
 }
 async function profileUI(root,user){
   el(root,"h1","My profile");
@@ -1196,21 +1296,37 @@ async function profileUI(root,user){
     msg("Profile saved.");
   }).className="primary";
   button(actions,"Sign out",async()=>{await account("logout");location.assign("/")});
-  const recovery=el(root,"details");el(recovery,"summary","Account recovery");
-  const password=field(recovery,"Current password","password");
-  button(recovery,"Replace recovery code",async()=>{
-    const response=await account("recovery",{password:password.value});
-    recovery.replaceChildren();displayCode(recovery,response.recovery_code);
-  });
   el(root,"a","Doctor directory").href="/doctors";
+}
+function showAccountLinks(user){
+  $("historyLink").hidden=$("accountLink").hidden=!user;
+  $("adminLink").hidden=user?.role!=="admin";
+}
+function signInToSave(){
+  const dialog=$("detail"),facts=$("facts");
+  $("title").textContent="Keep this review open";
+  authUI(facts,()=>{
+    showAccountLinks(session.user);
+    dialog.close();
+    cards();
+    msg("Signed in. Choose Save and exit to keep this review.");
+  });
+  $("back").onclick=()=>dialog.close();
+  dialog.onclose=()=>facts.replaceChildren();
+  if(!dialog.open)dialog.showModal();
 }
 async function init(){
   const path=location.pathname,root=$("other");
-  $("home").hidden=path!=="/";root.hidden=path==="/";
   session=await account("me");
   const user=session.user;
-  $("adminLink").hidden=user?.role!=="admin";
-  if(user)$("accountLink").textContent=user.username;
+  if(!user){
+    const auth=$("auth");
+    authUI(auth,()=>location.assign("/"));
+    auth.hidden=false;
+    return;
+  }
+  showAccountLinks(user);
+  root.hidden=path==="/";
 
   if(path==="/"){
     const state=await api("/api/state");
@@ -1222,26 +1338,19 @@ async function init(){
     notice.hidden=state.catalog_lookup_version===1;
     if(!notice.hidden)notice.textContent="Older server detected. Restart the Python app and reload before reviewing medicine matches or looking up corrections.";
     session.names=state.catalog_names||state.medicines.map(r=>r.name);
-    $("accountLink").onclick=e=>{
-      if(session.user||!pages.length)return;
-      e.preventDefault();
-      const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent="Keep this review open";
-      authUI(f,()=>{d.close();cards();msg("Signed in. Choose Save and exit to keep this review.")});
-      $("back").onclick=()=>d.close();d.onclose=()=>f.replaceChildren();d.showModal();
-    };
     for(const d of session.doctors)el($("doctor"),"option",d.name+" · "+d.clinic).value=d.id;
-    cards();return;
+    cards();
+    $("home").hidden=false;
+    return;
   }
   if(path==="/account"){
-    if(user)await profileUI(root,user);
-    else authUI(root,()=>location.assign("/"));
+    await profileUI(root,user);
   }else if(path==="/doctors"){
     el(root,"h1","Doctor directory");
     el(root,"p","Local records only. No prescriptions or inferred identities are listed.");
     for(const d of session.doctors){const block=el(root,"article");el(block,"strong",d.name);el(block,"p",[d.specialization,d.clinic].filter(Boolean).join(" · "))}
   }else if(path==="/history"){
     el(root,"h1","Saved readings");
-    if(!user){authUI(root,()=>location.reload());return}
     const {records}=await account("history");
     if(!records.length)el(root,"p","You have no saved readings.");
     for(const r of records){
@@ -1284,4 +1393,21 @@ async function init(){
     }
   }
 }
-init().catch(e=>msg(e.message));
+async function start(){
+  try{
+    await init();
+  }catch(error){
+    msg(error.message);
+    const auth=$("auth");
+    if(auth.hidden&&(!$("home").hidden||!$("other").hidden))return;
+    auth.hidden=false;
+    auth.replaceChildren();
+    el(auth,"h1","Could not load the reader");
+    button(auth,"Try again",()=>{
+      msg("");
+      auth.hidden=true;
+      return start();
+    });
+  }
+}
+start();

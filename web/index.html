@@ -3,10 +3,11 @@
 <title>Rx Reader · Prescription workspace</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><nav><a class="logo" href="/"><b aria-hidden="true">℞</b> Prescription Reader</a><a href="/history">History</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Sign in</a></nav></header>
+<header><nav><a class="logo" href="/"><b aria-hidden="true">℞</b> Prescription Reader</a><a id="historyLink" href="/history" hidden>History</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink" hidden>Profile</a></nav></header>
 <main>
 <div role="status" id="message" aria-live="polite"></div>
-<section id="home">
+<section id="auth" class="panel" aria-label="Account access" hidden></section>
+<section id="home" hidden>
 <div class="intro"><h1>Prescription review</h1><button id="replace" hidden>New prescription</button></div>
 <div class="mobile-switch" aria-label="Workspace view"><button id="viewPage" aria-pressed="true">Preview</button><button id="viewResults" aria-pressed="false">Results</button></div>
 <div class="grid">
@@ -17,7 +18,7 @@
 </div>
 <div id="drop">
 <svg viewBox="0 0 48 48" width="46" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 29v10h30V29M24 32V7m-9 9 9-9 9 9"/></svg>
-<h1>Scan a prescription</h1><p>Drop a file here or paste an image to get started.</p>
+<h1 class="scan-title">Scan a prescription</h1><p>Drop a file here or paste an image to get started.</p>
 <div class="row center"><button id="upload" class="primary">Upload prescription</button><button id="photo"><svg aria-hidden="true" width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/></svg>Open camera</button></div>
 <input type="file" hidden id="files" multiple accept="image/jpeg,image/png,image/webp,application/pdf"><input type="file" hidden id="camera" capture="environment" accept="image/jpeg,image/png,image/webp">
 <p>JPEG · PNG · WebP · PDF<br>6 pages total · 8 MiB per file · 16 MP per image</p>

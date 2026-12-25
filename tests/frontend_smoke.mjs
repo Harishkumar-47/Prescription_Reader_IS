@@ -82,9 +82,17 @@ const summary=nodes.cards.children[0].children.map(c=>c.textContent);
 assert.ok(summary.includes("Uses · Test use")&&summary.includes("Side effects · Test warning")&&summary.includes("Current price unavailable"));
 ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[]})});
 await vm.runInContext("init()",ctx);
+assert.equal(nodes.auth.hidden,false);
+assert.equal(nodes.auth.children[0].textContent,"Sign in");
+assert.equal(nodes.catalogNotice,undefined);
+ctx.fetch=async()=>({ok:true,json:async()=>({user:{username:"fixture"},doctors:[],medicines:[]})});
+await vm.runInContext("init()",ctx);
+assert.equal(nodes.home.hidden,false);
+assert.equal(nodes.historyLink.hidden,false);
+assert.equal(nodes.accountLink.hidden,false);
 assert.equal(nodes.catalogNotice.hidden,false);
 assert.match(nodes.catalogNotice.textContent,/Restart/);
-ctx.fetch=async()=>({ok:true,json:async()=>({user:null,doctors:[],medicines:[],catalog_lookup_version:1})});
+ctx.fetch=async()=>({ok:true,json:async()=>({user:{username:"fixture"},doctors:[],medicines:[],catalog_lookup_version:1})});
 await vm.runInContext("init()",ctx);
 assert.equal(nodes.catalogNotice.hidden,true);
 const fragmentRow={page:1,status:"needs review",raw_text:"Example",fields:{},options:[{brand:"Example",strength:"10 mg",form:"tablet"}],
@@ -429,4 +437,33 @@ console.log("Unclear suffix stays unresolved");
   assert.equal(base.retryError,"Reader busy");
   assert.equal(base.raw_text,"Ace");
   console.log("Automatic recheck, preserved original, reference and failure handling passed");
+}
+
+{
+  let calls=0;
+  ctx.fetch=async(path,options)=>{
+    assert.equal(path,"/api/medicine-details");
+    const {text}=JSON.parse(options.body);
+    calls++;
+    const result=text.startsWith("Cabugolin")?
+      {status:"candidate",candidate:"Cabgolin",information:{uses:"Fixture sourced use"}}:
+      {status:"no_match"};
+    return {ok:true,json:async()=>result};
+  };
+  await vm.runInContext(`
+    scans=[
+      {name:"Cabugolin",page:1},
+      {name:"Local",page:1,information:{uses:"Local use"}},
+      {name:"Missing",page:1},
+      {name:"Unclear",page:1,uncertain:true}
+    ];
+    visionCards();
+    Promise.all([visionReference(scans[0]),visionReference(scans[2])]);
+  `,ctx);
+  await Promise.resolve();
+  const summaries=nodes.pageScan.children.map(card=>card.children.at(-1).textContent);
+  assert.deepEqual(summaries,["Possible match · Cabgolin (unconfirmed) · Uses · Fixture sourced use",
+    "Uses · Local use","No sourced uses available for this reading.","Uses unavailable until the medicine name is clear."]);
+  assert.equal(calls,2);
+  console.log("AI Scan cards show sourced uses and report missing or uncertain references");
 }

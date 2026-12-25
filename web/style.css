@@ -230,3 +230,19 @@ code { display:block; background:var(--tint); padding:14px; margin-bottom:14px; 
   .page-controls button { padding-inline:8px }
   .viewer-toolbar:has(#cancel:not([hidden])) { flex-wrap:wrap }
 }
+
+#auth {
+  max-width: 420px;
+  margin: clamp(24px, 9vh, 96px) auto 0;
+  padding: clamp(20px, 5vw, 32px);
+}
+#auth h1, #drop .scan-title {
+  font-size: 1.375rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.02em;
+}
+#auth form { margin-top: 20px; }
+#auth .row { margin-bottom: 0; }
+
+.medicine .medicine-uses { color: var(--ink, #263b38); line-height: 1.45; }

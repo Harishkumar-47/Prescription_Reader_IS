@@ -43,10 +43,16 @@ class Application:
         curated = load_reference(root / "data/medicines.csv")
         reference = list(curated)
         extra = root / "data/india_medicines.csv"
+        self.catalog_ingredients = {}
         if extra.is_file():
             from prescription.reference import normalize_name
+            from prescription.drug_labels import product_key
             seen = {normalize_name(row["medicine_name"]) for row in curated}
-            reference += [row for row in load_reference(extra) if normalize_name(row["medicine_name"]) not in seen]
+            expanded = load_reference(extra)
+            reference += [row for row in expanded if normalize_name(row["medicine_name"]) not in seen]
+            for row in expanded:
+                if row["generic_name"]:
+                    self.catalog_ingredients.setdefault(product_key(row["medicine_name"]), set()).add(row["generic_name"])
         self.store = Store(root / "data/app", [])
         # Only curated names carry info and feed the browser's name list; the
         # bulk catalog is matched server-side but not shipped to the page.

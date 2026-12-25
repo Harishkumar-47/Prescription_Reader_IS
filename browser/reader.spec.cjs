@@ -1,5 +1,6 @@
 const {test,expect}=require('@playwright/test');
 const fs=require('node:fs');
+const {signInFixture}=require('./session.cjs');
 const {execFileSync}=require('node:child_process');
 const real=!!process.env.REAL_MODEL;
 const sample=JSON.parse(fs.readFileSync('web/handwriting.json'))[0];
@@ -7,6 +8,7 @@ const upload={name:'sample.jpg',mimeType:'image/jpeg',buffer:Buffer.from(sample.
 
 // Fixture readiness only. Real inference always uses the actual state endpoint.
 test.beforeEach(async({page})=>{
+  await signInFixture(page);
   if(!real)await page.route('**/api/state',async route=>{
     const response=await route.fetch();
     const json=await response.json();
@@ -19,6 +21,7 @@ test('missing checkpoint blocks analysis',async({page})=>{
   test.skip(real,'Controlled state only');
   await page.route('**/api/state',route=>route.fulfill({json:{medicines:[],readiness:{primary:{folder:'missing',state:'unavailable'}}}}));
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await expect(page.locator('#readiness')).toContainText('Model unavailable');
   await expect(page.locator('#analyze')).toBeDisabled();
@@ -29,6 +32,7 @@ test('real local OCR through application',async({page})=>{
   const manifest=JSON.parse(fs.readFileSync(process.env.REAL_FIXTURES));
   expect(manifest.pages.length).toBeGreaterThan(0);
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   for(const fixture of manifest.pages){
     await page.locator('#files').setInputFiles(fixture.image);
     await expect(page.locator('#message')).toContainText('orientation');
@@ -62,6 +66,7 @@ test.describe('deterministic browser checks',()=>{
 
   test('bundled handwriting sample opens in the preview', async ({page})=>{
     await page.goto('/');
+    await expect(page.locator('#home')).toBeVisible();
     await page.locator('#files').setInputFiles(upload);
     await expect(page.locator('#workspace')).toBeVisible();
     await expect(page.locator('#message')).toContainText('Check page orientation');
@@ -76,6 +81,7 @@ test.describe('deterministic browser checks',()=>{
       status:'catalog match unavailable',raw_text:'',fields:{}
     }}));
     await page.goto('/');
+    await expect(page.locator('#home')).toBeVisible();
     await page.locator('#files').setInputFiles(upload);
     await page.locator('#manual').click();
     await page.locator('#precise summary').click();
@@ -95,6 +101,7 @@ test.describe('deterministic browser checks',()=>{
     await page.route('**/api/read',r=>r.fulfill({json:{status:'candidate identified',candidate:'Example',raw_text:'Example',fields:{form:['tablet']},
       product:{identity:{brand:'Example',composition:{Ingredient:'15 mg'}},clinical:{uses:'Fixture summary'},sources:{identity:{publisher:'Fixture',url:'https://example.org',retrieved:'2026-01-01',revision:'test'}},prices:[{category:'MRP',amount:12,quantity:10,unit:'tablets',source:{url:'https://example.org',publisher:'Fixture'},retrieved:'2026-01-01'}]}}}));
     await page.goto('/');
+    await expect(page.locator('#home')).toBeVisible();
     await page.locator('#files').setInputFiles([upload,upload]);
     await expect(page.locator('#page')).toHaveText('Page 1 of 2');
     await page.locator('#rotate').click();for(let n=0;n<3;n++)await page.locator('#rotate').click();
@@ -123,6 +130,7 @@ test.describe('deterministic browser checks',()=>{
   });
   test('two scanned PDF pages, paste and drop',async({page})=>{
     await page.goto('/');
+    await expect(page.locator('#home')).toBeVisible();
     const buffer=execFileSync('.venv/bin/python',['-c','from PIL import Image;import sys,io;b=io.BytesIO();i=Image.new("RGB",(100,160),"white");i.save(b,"PDF",save_all=True,append_images=[i]);sys.stdout.buffer.write(b.getvalue())']);
     await page.locator('#files').setInputFiles({name:'blank.pdf',mimeType:'application/pdf',buffer});
     await page.locator('#next').click();await expect(page.locator('#page')).toHaveText('Page 2 of 2');
@@ -160,6 +168,7 @@ test('controlled reader failure retains a good crop and supports retry',async({p
       candidate:count===1?'Example':null,fields:{},raw_text:'fixture'}});
   });
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Partial result');
@@ -189,6 +198,7 @@ test('mocked instruction line stays visible and can be separated',async({page})=
       {raw_text:'Tablet Example',fields:{form:['Tablet']}}:{raw_text:'uncertain',fields:{}})
   }}));
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
@@ -206,6 +216,7 @@ test('mock OCR, real local correction and explicit product choice',async({page})
     raw_text:'Dalo Bio',fields:{},status:'catalog match unavailable'
   }}));
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   await expect(page.locator('#message')).toContainText('Review each');
@@ -249,6 +260,7 @@ test('mocked name and context remain distinct from manual timing review',async({
     lines:[{raw_text:'5 mg',fields:{strength:['5 mg']}}]
   }}));
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#analyze').click();
   const card=page.locator('#cards .card');
@@ -270,6 +282,7 @@ test('real single crop and confirmed variant on desktop and mobile',async({page}
   test.skip(!real||!process.env.REAL_CROP,'Requires a local independently labeled REAL_CROP manifest');
   const label=JSON.parse(fs.readFileSync(process.env.REAL_CROP));
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(label.image);
   await expect(page.locator('#manual')).toBeVisible();
   const start=Date.now();
@@ -310,6 +323,7 @@ test('automated contrast reading shows reference without requesting the name',as
       status:'needs review',candidates:alternatives?[{name:'Azee',evidence:'Azee',method:'beam'}]:[]}});
   });
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await page.locator('#files').setInputFiles(upload);
   await page.locator('#manual').click();
   await page.locator('#read').click();
@@ -329,20 +343,36 @@ test('controlled vision list stays beside the prescription, crop replaces the re
   test.skip(real,'Controlled vision responses');
   await page.setViewportSize({width:1280,height:760});
   await page.route('**/api/state',r=>r.fulfill({json:{vision:true,medicines:[],catalog_lookup_version:1}}));
-  const calls=[];
+  const calls=[],lookups=[];
+  await page.route('**/api/medicine-details',r=>{
+    const {text}=r.request().postDataJSON();
+    lookups.push(text);
+    return r.fulfill({json:text.startsWith('Test 1 ')?
+      {status:'candidate',candidate:'Fixture candidate',ingredient:'Fixture ingredient',
+        information:{uses:'Fixture sourced use',information_source:'https://example.org/'}}:
+      {status:'no_match'}});
+  });
   await page.route('**/api/scan-page',r=>{
     calls.push(r.request().postDataJSON().image);
     const medicines=Array.from({length:calls.length===1?16:1},(_,i)=>({
-      name:'Test '+(i+1),candidate:'Example',form:'ointment',information:{uses:'Fixture description'}
+      name:'Test '+(i+1),candidate:'Example',form:'ointment',information:calls.length===1&&i<2?null:{uses:'Fixture description'}
     }));
     return r.fulfill({json:{medicines}});
   });
   await page.goto('/');
+  await expect(page.locator('#home')).toBeVisible();
   await expect(page.locator('#drop button:visible')).toHaveCount(2);
   await page.locator('#files').setInputFiles(upload);
   await expect(page.locator('.actions button:visible')).toHaveCount(2);
   await page.locator('#analyze').click();
   await expect(page.locator('.medicine')).toHaveCount(16);
+  await expect(page.locator('.medicine').nth(0)).toContainText('Fixture sourced use');
+  await expect(page.locator('.medicine').nth(1)).toContainText('No sourced uses available');
+  await expect(page.locator('.medicine').nth(4)).toContainText('Fixture description');
+  await page.locator('.medicine').nth(0).click();
+  await expect(page.locator('#facts')).toContainText('Fixture sourced use');
+  expect(lookups.filter(text=>text.startsWith('Test 1 '))).toHaveLength(1);
+  await page.locator('#back').click();
   const before=await page.locator('#paper').boundingBox();
   expect(await page.locator('#resultsScroll').evaluate(e=>{e.scrollTop=400;return e.scrollTop})).toBeGreaterThan(0);
   expect(await page.locator('#paper').boundingBox()).toEqual(before);
@@ -357,11 +387,7 @@ test('controlled vision list stays beside the prescription, crop replaces the re
   await page.locator('#read').click();
   await expect(page.locator('.medicine')).toHaveCount(1);
   expect(calls[0]).not.toBe(calls[1]);
-  await page.locator('#save').click();
-  await page.getByText('Forgot password?').click();
-  await expect(page.getByLabel('Recovery code')).toBeVisible();
-  await page.locator('#back').click();
-  await expect(page.locator('.medicine')).toHaveCount(1);
+  await expect(page.locator('#save')).toBeVisible();
   await page.locator('#replace').click();
   await expect(page.locator('#drop')).toBeVisible();
 });
