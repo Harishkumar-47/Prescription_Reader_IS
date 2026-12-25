@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import urllib.error
 from unittest import mock
 
 import pytest
@@ -85,6 +86,24 @@ def test_gemini_uses_free_ai_studio_endpoint_and_key():
          mock.patch("urllib.request.urlopen", fake_urlopen):
         text, _ = engine.predict(tiny_png())
     assert text == "Paracetamol 500"
+
+
+def test_transient_503_is_retried_then_succeeds():
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(request.full_url, 503, "overloaded", {}, None)
+        return FakeResponse({"choices": [{"message": {"content": "Dolo 650"}}]})
+
+    engine = VisionRecognizer(provider="gemini")
+    with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gem-key"}, clear=True), \
+         mock.patch("time.sleep", lambda *a: None), \
+         mock.patch("urllib.request.urlopen", fake_urlopen):
+        text, _ = engine.predict(tiny_png())
+    assert text == "Dolo 650"
+    assert len(calls) == 2  # first 503 retried, second succeeded
 
 
 def test_missing_key_is_a_clear_runtime_error():

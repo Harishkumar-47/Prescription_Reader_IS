@@ -30,6 +30,7 @@ import io
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -156,17 +157,26 @@ class VisionRecognizer:
             request = self._openai_request(b64, media_type, prompt, max_tokens)
         else:
             raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use gemini, anthropic or openai.")
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.loads(response.read())
-        except urllib.error.HTTPError as exc:
-            # Never echo the response body: it can repeat request data.
-            raise RuntimeError(f"Vision OCR request was rejected (HTTP {exc.code}). Check the API key and model name.") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise RuntimeError("Could not reach the vision OCR service. Check the network connection.") from exc
-        except ValueError as exc:
-            raise RuntimeError("The vision OCR service returned an unreadable response.") from exc
-        return self._extract_text(body)
+        # The free Gemini tier often returns a transient 429/503 ("overloaded");
+        # one blip would otherwise empty a whole-page scan, so retry briefly.
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    body = json.loads(response.read())
+            except urllib.error.HTTPError as exc:
+                if exc.code in (408, 429, 500, 502, 503, 504, 529) and attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                # Never echo the response body: it can repeat request data.
+                raise RuntimeError(f"Vision OCR request was rejected (HTTP {exc.code}). Check the API key and model name.") from None
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise RuntimeError("Could not reach the vision OCR service. Check the network connection.") from exc
+            except ValueError as exc:
+                raise RuntimeError("The vision OCR service returned an unreadable response.") from exc
+            return self._extract_text(body)
 
     def _key(self, *names):
         for name in names:
