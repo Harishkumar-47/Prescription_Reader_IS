@@ -62,7 +62,7 @@ test.describe('deterministic browser checks',()=>{
 
   test('bundled handwriting sample opens in the preview', async ({page})=>{
     await page.goto('/');
-    await page.locator('#sample').click();
+    await page.locator('#files').setInputFiles(upload);
     await expect(page.locator('#workspace')).toBeVisible();
     await expect(page.locator('#message')).toContainText('Check page orientation');
   });
@@ -78,6 +78,7 @@ test.describe('deterministic browser checks',()=>{
     await page.goto('/');
     await page.locator('#files').setInputFiles(upload);
     await page.locator('#manual').click();
+    await page.locator('#precise summary').click();
     for(const [i,value] of [20,30,80,70].entries())await page.locator('#coords input').nth(i).fill(String(value));
     await page.locator('#scanSelection').click();
     await expect(page.locator('[data-item-id="1-0-25-37-35-12"]')).toBeVisible();
@@ -257,6 +258,7 @@ test('mocked name and context remain distinct from manual timing review',async({
   await card.click();
   await expect(page.locator('#detail')).toContainText('insert l');
   await expect(page.locator('#detail a[href="https://example.org/demo"]')).toBeVisible();
+  await page.locator('.optional-tools summary').click();
   await page.getByLabel(/Written instructions/).fill('1-0-0');
   await page.getByRole('button',{name:'Update instructions'}).click();
   await expect(page.locator('#detail')).toContainText('morning 1');
@@ -269,10 +271,11 @@ test('real single crop and confirmed variant on desktop and mobile',async({page}
   const label=JSON.parse(fs.readFileSync(process.env.REAL_CROP));
   await page.goto('/');
   await page.locator('#files').setInputFiles(label.image);
-  await expect(page.locator('#single')).toBeVisible();
+  await expect(page.locator('#manual')).toBeVisible();
   const start=Date.now();
   const result=page.waitForResponse(r=>r.url().endsWith('/api/reading-status')&&r.status()===200,{timeout:620000});
-  await page.locator('#single').click();
+  await page.locator('#manual').click();
+  await page.locator('#read').click();
   const row=await (await result).json();
   await expect(page.locator('#message')).toContainText('new reading');
   const card=page.locator('.card').first();
@@ -308,7 +311,8 @@ test('automated contrast reading shows reference without requesting the name',as
   });
   await page.goto('/');
   await page.locator('#files').setInputFiles(upload);
-  await page.locator('#single').click();
+  await page.locator('#manual').click();
+  await page.locator('#read').click();
   await expect(page.locator('#message')).toContainText('new reading');
   await page.locator('.card').click();
   await expect(page.locator('input[list=options]')).toBeHidden();
@@ -319,4 +323,45 @@ test('automated contrast reading shows reference without requesting the name',as
   await expect(page.locator('input[list=options]')).toHaveValue('');
   await expect(page.locator('.card')).toContainText('Original · Ace');
   await expect(page.locator('.card')).not.toContainText('Your choice');
+});
+
+test('controlled vision list stays beside the prescription, crop replaces the report',async({page})=>{
+  test.skip(real,'Controlled vision responses');
+  await page.setViewportSize({width:1280,height:760});
+  await page.route('**/api/state',r=>r.fulfill({json:{vision:true,medicines:[],catalog_lookup_version:1}}));
+  const calls=[];
+  await page.route('**/api/scan-page',r=>{
+    calls.push(r.request().postDataJSON().image);
+    const medicines=Array.from({length:calls.length===1?16:1},(_,i)=>({
+      name:'Test '+(i+1),candidate:'Example',form:'ointment',information:{uses:'Fixture description'}
+    }));
+    return r.fulfill({json:{medicines}});
+  });
+  await page.goto('/');
+  await expect(page.locator('#drop button:visible')).toHaveCount(2);
+  await page.locator('#files').setInputFiles(upload);
+  await expect(page.locator('.actions button:visible')).toHaveCount(2);
+  await page.locator('#analyze').click();
+  await expect(page.locator('.medicine')).toHaveCount(16);
+  const before=await page.locator('#paper').boundingBox();
+  expect(await page.locator('#resultsScroll').evaluate(e=>{e.scrollTop=400;return e.scrollTop})).toBeGreaterThan(0);
+  expect(await page.locator('#paper').boundingBox()).toEqual(before);
+  await page.locator('.medicine').nth(4).click();
+  await expect(page.locator('#title')).toHaveText('Test 5');
+  await expect(page.locator('#facts')).toContainText('Fixture description');
+  await expect(page.locator('#facts input')).toHaveCount(0);
+  await page.locator('#back').click();
+  await page.locator('#manual').click();
+  await page.locator('#precise summary').click();
+  await page.getByLabel('Width',{exact:true}).fill('60');
+  await page.locator('#read').click();
+  await expect(page.locator('.medicine')).toHaveCount(1);
+  expect(calls[0]).not.toBe(calls[1]);
+  await page.locator('#save').click();
+  await page.getByText('Forgot password?').click();
+  await expect(page.getByLabel('Recovery code')).toBeVisible();
+  await page.locator('#back').click();
+  await expect(page.locator('.medicine')).toHaveCount(1);
+  await page.locator('#replace').click();
+  await expect(page.locator('#drop')).toBeVisible();
 });

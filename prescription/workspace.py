@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from prescription import accounts, catalog, pages
+from prescription.reference import normalize_name
 
 
 class Workspace:
@@ -193,10 +194,25 @@ class Workspace:
             raise ValueError("Whole-page scan needs the vision engine. Start the app with --vision.")
         medicines=[]
         for med in reader.extract_medicines(value):
-            row=catalog.resolve(self.app.store,self.app.matcher,med["name"])
-            info=row.get("information") or (self.app.store.lookup_information(row["candidate"]) if row.get("candidate") else None)
-            medicines.append({**med,"status":row["status"],"candidate":row.get("candidate"),
-                              "generic_name":(info or {}).get("generic_name")})
+            # Never use generated monographs. Keep visible formulation constraints
+            # in the lookup and preserve the original transcription separately.
+            observed={key:med.get(key,"") for key in ("name","strength","form","frequency")}
+            raw=" ".join(observed[k] for k in ("name","strength","form") if observed[k])
+            row=catalog.resolve(self.app.store,self.app.matcher,raw)
+            uncertain=med.get("uncertain") is not False
+            candidate=row.get("candidate")
+            exact=candidate and candidate.casefold()==observed["name"].casefold()
+            supported=exact and not uncertain
+            # The larger Indian list includes full strings such as "Brand 10mg
+            # Capsule". A literal listing is spelling evidence only.
+            listing=None
+            if not uncertain and row.get("reason")!="no compatible formulation" and observed["form"]:
+                listing=self.app.matcher.names.get(normalize_name(raw))
+            medicines.append({**observed,"uncertain":uncertain,"listing":listing,
+                              "status":"needs review" if uncertain else row["status"],
+                              "candidate":candidate or row.get("suggestion"),
+                              "information":row.get("information") if supported else None,
+                              "product":row.get("product") if supported else None})
         return {"medicines":medicines,"review_required":True,
                 "versions":dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness())}
 

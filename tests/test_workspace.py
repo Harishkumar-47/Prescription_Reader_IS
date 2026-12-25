@@ -1049,3 +1049,61 @@ def test_greedy_limit_blocks_incomplete_identity_and_instructions(app):
     ImageDraw.Draw(im).text((15,8),"Duration",font_size=30,fill="black")
     context=app.workspace.instructions([pages.encoded(im)])[0]
     assert context["truncated"] and not context["fields"]
+
+
+def test_private_profile_and_recovery(app):
+    def call(token, action, **payload):
+        return app.workspace.dispatch("/api/account/"+action,payload,token)
+
+    credentials=dict(username="person", password="sample-local-password")
+    created=call("","register",**credentials,full_name="Sample")
+    first=created["cookie"]
+    assert call(first,"profile")["full_name"]=="Sample"
+    profile=dict(full_name="Sample",phone="+91 00000 00000",email="test@example.org",
+                 doctor_details="Example doctor",treatment="Test")
+    assert call(first,"profile",save=True,**profile)==profile
+    other=call("","register",username="other",password="sample-local-password")["cookie"]
+    assert not any(call(other,"profile",patient_id=1).values())
+    with pytest.raises(PermissionError):
+        call("","profile")
+    with pytest.raises(ValueError):
+        call(first,"profile",save=True,email="not valid")
+    with pytest.raises(ValueError):
+        call(first,"recovery",password="incorrect")
+    replacement=call(first,"recovery",password=credentials["password"])["recovery_code"]
+    reset=dict(username="person",password="replacement-password")
+    with pytest.raises(ValueError):
+        call("","reset",code=created["recovery_code"],**reset)
+    call("","reset",code=replacement,**reset)
+    with pytest.raises(ValueError):
+        call("","reset",code=replacement,**reset)
+    assert not call(first,"me")["user"]
+    assert call(other,"me")["user"]
+    with pytest.raises(ValueError):
+        call("","login",**credentials)
+    token=call("","login",**reset)["cookie"]
+    assert call(token,"profile")==profile
+
+
+def test_vision_details_require_compatible_catalog_evidence(app):
+    entry=dict(name="Crocin",strength="650 mg",form="tablet",frequency="1-0-1",
+               uncertain=False,uses="invented",side_effects="fictional")
+    app.recognizer.extract_medicines=lambda _: [
+        entry,dict(entry,form="ointment"),dict(entry,uncertain=True),dict(entry,strength="501 mg")]
+    assert app.state()["vision"]
+    result=app.workspace.dispatch("/api/scan-page",{"image":pages.encoded(example())},"")
+    first,*others=result["medicines"]
+    assert first["product"]["identity"]["id"]=="in-crocin-650"
+    assert first["frequency"]=="1-0-1"
+    assert "invented" not in str(result) and "fictional" not in str(result)
+    assert all(not m["product"] and not m["information"] for m in others)
+
+
+def test_vision_bulk_form_name_is_not_a_monograph(app):
+    app.matcher.names["example 25mg capsule"]="Example 25mg Capsule"
+    entry=dict(name="Example",strength="25mg",form="capsule",uncertain=False)
+    app.recognizer.extract_medicines=lambda _: [entry,dict(entry,form="ointment")]
+    capsule,ointment=app.workspace.scan_page("fixture")["medicines"]
+    assert capsule["listing"]=="Example 25mg Capsule"
+    assert not capsule["product"] and not capsule["information"]
+    assert not ointment["listing"]

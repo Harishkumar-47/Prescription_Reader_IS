@@ -3,39 +3,47 @@
 <title>Rx Reader · Prescription workspace</title>
 <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><nav><a class="logo" href="/">Prescription Reader</a><a href="/history">History</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Account</a></nav></header>
+<header><nav><a class="logo" href="/"><b aria-hidden="true">℞</b> Prescription Reader</a><a href="/history">History</a><a id="adminLink" hidden href="/admin">Admin</a><a href="/account" id="accountLink">Sign in</a></nav></header>
 <main>
 <div role="status" id="message" aria-live="polite"></div>
 <section id="home">
-<div class="intro"><div><h1>Prescription review</h1><p>Upload a prescription or read one region. Check each result against the page.</p></div><button id="replace" hidden>New prescription</button></div>
+<div class="intro"><h1>Prescription review</h1><button id="replace" hidden>New prescription</button></div>
 <div class="mobile-switch" aria-label="Workspace view"><button id="viewPage" aria-pressed="true">Preview</button><button id="viewResults" aria-pressed="false">Results</button></div>
 <div class="grid">
 <section class="panel viewer-panel">
+<div id="capture" hidden>
+<video id="video" autoplay muted playsinline aria-label="Live camera preview"></video>
+<div class="row center"><button class="primary" id="snap" disabled>Take photo</button><button id="closeCamera">Cancel</button></div>
+</div>
 <div id="drop">
 <svg viewBox="0 0 48 48" width="46" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M9 29v10h30V29M24 32V7m-9 9 9-9 9 9"/></svg>
-<h2>Drop a prescription here</h2><p>Or paste an image from your clipboard</p>
-<div class="row center"><button id="upload" class="primary">Choose files</button><button id="photo">Use camera</button></div>
+<h1>Scan a prescription</h1><p>Drop a file here or paste an image to get started.</p>
+<div class="row center"><button id="upload" class="primary">Upload prescription</button><button id="photo"><svg aria-hidden="true" width="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/></svg>Open camera</button></div>
 <input type="file" hidden id="files" multiple accept="image/jpeg,image/png,image/webp,application/pdf"><input type="file" hidden id="camera" capture="environment" accept="image/jpeg,image/png,image/webp">
 <p>JPEG · PNG · WebP · PDF<br>6 pages total · 8 MiB per file · 16 MP per image</p>
 </div>
-<button class="link" id="sample">Try real handwriting</button>
 <div id="workspace" hidden>
 <div class="viewer-toolbar">
-  <div class="row actions"><button class="primary" id="analyze">Analyze Prescription</button><button id="scanPage">Find all medicines (AI)</button><button id="manual">Select region</button><button id="single">Read single crop</button><button id="cancel" hidden>Cancel</button><label><input type="checkbox" id="allLines"> Include unmarked lines</label></div>
+  <div class="row actions"><button class="primary" id="analyze">AI Scan</button><button id="manual">Crop Scan</button><button id="cancel" hidden>Cancel</button></div>
   <div class="row page-controls"><button id="prev" aria-label="Previous page">←</button><strong id="page"></strong><button id="next" aria-label="Next page">→</button><button id="rotate">Rotate 90°</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomReset">Fit</button></div>
 </div>
 <div id="viewport" tabindex="0" aria-label="Scrollable prescription viewer"><canvas tabindex="0" id="paper" aria-label="Prescription page. Select region or enter crop coordinates."></canvas></div>
 <p id="catalogNotice" role="alert" hidden></p>
-<p id="readiness" role="status">Checking local model…</p><details class="advanced"><summary>Reader settings</summary>
-<label><input type="checkbox" id="deferContext"> Read nearby instructions only when I open a result and request them</label>
-<label><input type="checkbox" id="readAlternatives"> Try alternative readings on single-name crops</label>
-<p>Handwriting support is limited to Latin script.</p></details>
-<div id="crop" hidden><p>Drag around one medicine or the whole medicine list. Leave headings and footers outside the crop.</p><label><input type="checkbox" id="nameOnly"> Read one name as a single word</label><div class="row" id="coords"></div><div class="row"><button id="read">Read selection</button><button id="scanSelection">Analyze selected list</button><button id="clear">Clear selection</button></div></div>
+<div id="crop" hidden>
+<p>Drag around one medicine, or scan the entire preview if it already shows one entry.</p>
+<div class="row"><button class="primary" id="read">Scan selection</button><button id="clear">Cancel crop</button></div>
+<details id="precise"><summary>Adjust crop coordinates</summary><div class="row" id="coords"></div>
+<div id="localCrop"><label><input type="checkbox" id="nameOnly"> Single word</label><button id="scanSelection">Analyze selected list</button></div></details></div>
+<p id="readiness" role="status">Checking reader…</p><details id="settings" class="advanced"><summary>Reader settings</summary>
+<label><input type="checkbox" id="allLines"> Include unmarked lines</label>
+<label><input type="checkbox" id="deferContext"> Read nearby instructions on request</label>
+<label><input type="checkbox" id="readAlternatives"> Try alternative readings on single names</label>
+<p>Local handwriting recognition supports Latin script only.</p></details>
 </div>
 </section>
-<section class="panel results-panel"><h2>Results</h2><p id="resultCount" aria-live="polite"></p>
-<p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
-<section id="pageScanArea" hidden><h3>Whole-page scan</h3><p class="note">Read by the AI engine from the whole page. Names and doses are unverified and "Use" is general information, not medical advice — check everything against the prescription and your pharmacist.</p><div id="pageScan"></div></section>
+<section class="panel results-panel"><h2>Medicines</h2><p id="resultCount" aria-live="polite"></p>
+<div id="resultsScroll" tabindex="0" aria-label="Medicine list"><p id="empty">Readings will appear here after analysis. Select a card to see its source and details.</p>
+<section id="pageScanArea" hidden><div id="pageScan"></div></section>
 <div id="cards"></div>
 <section id="unmatchedArea" hidden>
 <button id="toggleRegions" aria-controls="unmatched" aria-expanded="false">Medicine Lines to Review</button>
@@ -44,9 +52,10 @@
 </section>
 <details id="secondaryArea" hidden><summary>Other text and instructions</summary>
 <div id="secondaryRows"></div></details><button id="undo" hidden>Undo last exclusion</button>
-<div id="saveArea" hidden><label>Doctor (optional)<select id="doctor"><option value="">No doctor selected</option></select></label>
-<label>Written issue date (optional)<input type="date" id="issuedOn"></label>
-<p>Saving includes candidates, corrections and associated notes. Unmatched crops without corrections and page images are omitted. Corrections are not training consent.</p><button id="save">Save to my history</button></div>
+</div><div id="saveArea" hidden>
+<details><summary>Optional visit details</summary><label>Doctor<select id="doctor"><option value="">No doctor selected</option></select></label>
+<label>Issue date<input type="date" id="issuedOn"></label></details>
+<p>Save readings to private history without images.</p><button class="primary" id="save">Save and exit</button></div>
 </section></div></section>
 <section id="other" class="panel" hidden></section>
 </main>

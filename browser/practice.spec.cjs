@@ -20,7 +20,8 @@ test('eight practice crops through real UI',async({page},testInfo)=>{
     await expect(page.locator('#message')).toContainText('orientation');
     const start=Date.now();
     const received=page.waitForResponse(r=>r.url().endsWith('/api/reading-status')&&r.status()===200,{timeout:900000});
-    await page.locator('#single').click();
+    await page.locator('#manual').click();
+    await page.locator('#read').click();
     const item=await (await received).json();
     await expect(page.locator('#message')).toContainText('new reading');
     await expect(page.locator('.card')).toHaveCount(1);

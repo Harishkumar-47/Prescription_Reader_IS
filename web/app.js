@@ -80,15 +80,16 @@ function preview(parent,row){
   im.getContext("2d").drawImage(page.c,x,y,w,h,0,0,w,h);
 }
 
-let pages=[],items=[],index=0,selection,active,anchor,job,session,example=0,editing;
+let pages=[],items=[],index=0,selection,active,anchor,job,session,editing;
+let vision=false,scans=[];
 const coords=["x","y","w","h"];
 const inputs=coords.map((key,i)=>field($("coords"),["Left","Top","Width","Height"][i],"number"));
 let scanning,previewRow;
 function busy(flag){
-  for(const id of ["single","analyze","scanPage","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
-  $("single").disabled=$("analyze").disabled=$("scanPage").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
+  for(const id of ["analyze","manual","rotate","read","scanSelection","clear","save","prev","next","allLines","deferContext","readAlternatives"]) $(id).disabled=flag;
+  $("analyze").disabled=$("read").disabled=$("scanSelection").disabled=flag||unavailable;
   $("cancel").hidden=!flag;
-  $("sample").disabled=flag;
+
   if(!flag){
     scanning=null;
     const row=previewRow;
@@ -136,9 +137,10 @@ function pagePreview(source){
   return reduced;
 }
 async function load(files){
+  closeCamera();
   return work(async signal=>{
     showMobileView("preview");reviewToggled=false;
-    $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
+    $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;scans=[];excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("pageScanArea").hidden=true;$("pageScan").replaceChildren();
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
@@ -176,26 +178,53 @@ async function load(files){
         next.push({c,words:page.words,rotation:0});
       }
     }
-    signal.throwIfAborted();pages=next;
+    signal.throwIfAborted();pages=next;setZoom(1);
     $("workspace").hidden=$("replace").hidden=false;$("drop").hidden=true;show(0);msg("Check page orientation before analyzing.");
   });
 }
 $("files").onchange=$("camera").onchange=e=>load(Array.from(e.target.files));
-$("photo").onclick=()=>$("camera").click();
-$("replace").onclick=$("upload").onclick=()=>$("files").click();
+let cameraRequest=0;
+function closeCamera(){
+  cameraRequest++;
+  const video=$("video");
+  video.srcObject?.getTracks().forEach(track=>track.stop());
+  video.srcObject=null;
+  $("capture").hidden=true;$("drop").hidden=pages.length>0;
+}
+window.addEventListener("pagehide",closeCamera);
+$("closeCamera").onclick=closeCamera;
+$("photo").onclick=async()=>{
+  if(!navigator.mediaDevices?.getUserMedia)return $("camera").click();
+  const request=++cameraRequest,video=$("video");
+  $("capture").hidden=false;$("drop").hidden=true;$("snap").disabled=true;msg("");
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:2400}},audio:false});
+    if(request!==cameraRequest){stream.getTracks().forEach(t=>t.stop());return}
+    video.srcObject=stream;await video.play();
+    if(request===cameraRequest)$("snap").disabled=false;
+  }catch{
+    if(request!==cameraRequest)return;
+    closeCamera();msg("Camera unavailable. Allow camera access or upload a photo.");
+  }
+};
+$("snap").onclick=()=>{
+  const request=cameraRequest,v=$("video"),photo=document.createElement("canvas");
+  const scale=Math.min(1,3800/Math.max(v.videoWidth,v.videoHeight));
+  photo.width=Math.floor(v.videoWidth*scale);photo.height=Math.floor(v.videoHeight*scale);
+  photo.getContext("2d").drawImage(v,0,0,photo.width,photo.height);
+  $("snap").disabled=true;
+  photo.toBlob(blob=>{
+    if(request!==cameraRequest)return;
+    if(blob)load([blob]);else{closeCamera();msg("Could not capture a photo. Try again.")}
+  },"image/jpeg",.94);
+};
+$("replace").onclick=()=>{stop();location.assign("/")};
+$("upload").onclick=()=>$("files").click();
 for(const event of ["dragover","dragleave","drop"])window.addEventListener(event,e=>{
   e.preventDefault();$("drop").classList.toggle("over",event==="dragover");
   if(event==="drop"&&location.pathname==="/")load(Array.from(e.dataTransfer.files));
 });
 window.addEventListener("paste",e=>{if(location.pathname==="/"&&e.clipboardData.files.length)load(Array.from(e.clipboardData.files))});
-$("sample").onclick=async()=>{
-  try{
-    const previous=revision;
-    const data=await api("/handwriting.json"),s=data[example++%data.length];
-    if(previous!==revision)return;
-    await load([new Blob([Uint8Array.from(atob(s.data),v=>v.charCodeAt(0))])]);
-  }catch(e){msg(e.message)}
-};
 // Keep the raw proposals intact. Only group a close, indented continuation
 // under a form-bearing line in the same column. Never infer a dose from OCR.
 function observations(row){
@@ -270,7 +299,7 @@ function show(i){
 $("prev").onclick=()=>show(Math.max(0,index-1));
 $("next").onclick=()=>show(Math.min(pages.length-1,index+1));
 function setZoom(value){
-  zoom=Math.max(1,Math.min(4,value));canvas.style.width=(zoom*100)+"%";
+  zoom=Math.max(1,Math.min(4,value));canvas.style.width=zoom===1?"":(zoom*100)+"%";
 }
 $("zoomIn").onclick=()=>setZoom(zoom+.5);
 $("zoomOut").onclick=()=>setZoom(zoom-.5);
@@ -300,6 +329,7 @@ $("rotate").onclick=()=>{
     if(row.originalBox)row.originalBox=rotateBox(row.originalBox,height);
     row.rotation=p.rotation;row.dimensions=[c.width,c.height];
   }
+  for(const m of scans)if(m.box&&m.page===index+1)m.box=rotateBox(m.box,height);
   show(index);cards();msg("Page rotated.");
 };
 function select(box){
@@ -359,11 +389,7 @@ async function read(i,box,source,signal){
   return {...result,alternativesEnabled:$("readAlternatives").checked===true,item_id:box.item_id||[i+1,rotation,box.x,box.y,box.w,box.h].join("-"),
     page_id:"page-"+(i+1),page:i+1,dimensions:[c.width,c.height],rotation,box,source};
 }
-$("single").onclick=()=>{
-  $("manual").onclick();
-  return $("read").onclick();
-};
-$("read").onclick=()=>work(async signal=>{
+$("read").onclick=()=>vision?scanVision({...selection}):work(async signal=>{
   msg("Reading selection…");const item=await read(index,selection,"manual",signal);
   item.item_id=editing?.item_id||item.item_id;
   if(editing?.user_instruction)item.user_instruction=editing.user_instruction;
@@ -386,36 +412,67 @@ $("read").onclick=()=>work(async signal=>{
   }
   msg(item.reason==="insufficient image detail"?"Unclear crop. Select a line with visible handwriting.":"Check the new reading.");
 });
-$("analyze").onclick=()=>analyze();
+$("analyze").onclick=()=>vision?scanVision():analyze();
 $("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
-$("scanPage").onclick=()=>work(async signal=>{
-  if(!pages.length){msg("Upload a prescription first.");return;}
-  msg("Reading the whole page with the AI engine…");
-  const result=await api("/api/scan-page",{image:jpeg(pagePreview(pages[index].c))},signal);
-  signal.throwIfAborted();
-  if(result.versions?.models)readiness(result.versions.models);
-  const meds=result.medicines||[];
-  renderPageScan(meds);
-  msg(meds.length?"Found "+meds.length+" medicine"+(meds.length>1?"s":"")+" on the page. Each is unverified — check it against the prescription.":
-    "No medicines were read from the whole page. Try Analyze Prescription or select one line.");
-});
-function renderPageScan(meds){
-  const box=$("pageScan");box.replaceChildren();$("pageScanArea").hidden=!meds.length;
-  if(meds.length)$("empty").hidden=true;
-  for(const m of meds){
-    const card=el(box,"div","","scan-item");
-    el(card,"strong",[m.name,m.strength].filter(Boolean).join(" ")+(m.uncertain?" · uncertain reading":""));
-    const sub=[m.form,m.frequency].filter(Boolean).join(" · ");
-    if(sub)el(card,"p",sub);
-    if(m.use)el(card,"p","Use · "+m.use);
-    if(m.composition)el(card,"p","Composition · "+m.composition);
-    if(m.uses)el(card,"p","Treats · "+m.uses);
-    if(m.side_effects)el(card,"p","Common side effects · "+m.side_effects);
-    if(m.precautions)el(card,"p","Precautions · "+m.precautions);
-    if(m.generic_name)el(card,"p","Generic (catalog) · "+m.generic_name);
-    if(m.candidate)el(card,"p","Catalog match · "+m.candidate+" (verify strength and form)","muted");
-    if(!m.use&&!m.composition&&!m.uses)el(card,"p","No details recognised for this name — verify it with the pharmacist.","muted");
-    link(card,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam");
+
+function scanVision(box=null){
+  const targets=box?[index]:pages.map((_,i)=>i);
+  return work(async signal=>{
+    const issues=[];
+    for(const i of targets){
+      const page=pages[i].c;
+      msg(box?"Reading selection…":"Reading page "+(i+1)+" of "+pages.length+"…");
+      try{
+        const source=box?cropCanvas(page,box):page;
+        const result=await api("/api/scan-page",{image:jpeg(pagePreview(source))},signal);
+        signal.throwIfAborted();
+        const meds=result.medicines;
+        if(box&&meds.length>1)throw Error("Select just one medicine and scan again.");
+        if(!meds.length)throw Error("No reliable reading. Try a tighter crop or a clearer photo.");
+        if(box)scans=[]; // A selection is a standalone report.
+        else scans=scans.filter(m=>!m.box&&m.page!==i+1);
+        for(const m of meds)scans.push({...m,box,page:i+1,versions:result.versions});
+        scans.sort((a,b)=>a.page-b.page);
+        cards();
+      }catch(error){
+        signal.throwIfAborted();
+        issues.push("Page "+(i+1)+" · "+error.message);
+      }
+    }
+    if(scans.length&&issues.length<targets.length)showMobileView("results");
+    msg(issues.length?issues.join(" ")+" Previous readings are retained.":"Check each reading against the prescription before use.");
+  });
+}
+function visionCards(){
+  const list=$("pageScan");list.replaceChildren();
+  $("pageScanArea").hidden=$("saveArea").hidden=!scans.length;
+  $("empty").hidden=!!scans.length;
+  $("resultCount").textContent=scans.length?scans.length+" to review · Select a name for details":"";
+  for(const m of scans){
+    const b=button(list,"",()=>{
+      show(m.page-1);
+      const d=$("detail"),f=$("facts");f.replaceChildren();
+      $("title").textContent=m.name;
+      preview(f,m);
+      el(f,"p","Unverified reading · Page "+m.page);
+      el(f,"p",[m.form,m.strength,m.frequency].filter(Boolean).join(" · ")||"No additional instructions read.","evidence");
+      if(m.product||m.information){
+        el(f,"h3","Reference information · "+m.candidate);
+        el(f,"p","Check the exact product and formulation with a pharmacist.");
+        referenceDetails(f,m.product,m.product?.clinical||m.information||{});
+      }else{
+        el(f,"p",m.uncertain?"The handwriting is unclear. Try a closer crop or check with the prescriber.":"No verified information available for this reading.");
+        if(m.listing)el(f,"p","Catalog spelling · "+m.listing+" · name only, product unconfirmed");
+        else if(m.candidate&&m.candidate!==m.name)el(f,"p","Possible spelling · "+m.candidate+" (unconfirmed)");
+      }
+      button(f,"Try a closer crop",()=>{d.close();showMobileView("preview");$("manual").onclick();canvas.focus()});
+      $("back").onclick=()=>d.close();d.onclose=()=>b.focus();d.showModal();d.scrollTop=0;
+    });
+    b.className="card medicine";
+    el(b,"span","Page "+m.page+" · "+(m.uncertain?"Unclear handwriting":"Review required"));
+    el(b,"strong",m.name);
+    const extra=[m.form,m.strength,m.frequency].filter(Boolean).join(" · ");
+    if(extra)el(b,"span",extra);
   }
 }
 function unchanged(row,layout,regions,page){
@@ -539,6 +596,7 @@ $("toggleRegions").onclick=()=>{
 };
 const unclear="This crop is too unclear for a reliable match. Try a tighter crop or upload a clearer photo. If it’s still unclear, check with the prescriber or a pharmacist.";
 function cards(){
+  if(vision)return visionCards();
   $("undo").hidden=!excluded.length;
   cardButtons.clear();
   $("cards").replaceChildren();$("unmatched").replaceChildren();
@@ -558,7 +616,7 @@ function cards(){
   $("toggleRegions").setAttribute("aria-expanded",String(!$("unmatched").hidden));
   $("empty").hidden=groups.length>0;
   $("empty").textContent=pending?"Open a region to review its text, or select a tighter crop.":"Readings will appear here after analysis.";
-  $("saveArea").hidden=!groups.some(saveable)||!session?.user;
+  $("saveArea").hidden=!groups.some(saveable);
   groups.forEach(({item:row,notes},n)=>{
     const matched=medicineEvidence(row);
     const role=secondaryRole(row);
@@ -792,6 +850,35 @@ function compareCrop(row,n){
   });
 }
 
+function referenceDetails(f,record,info,possible){
+    const id=record?.identity||{};
+    if(info.scope)el(f,"p",info.scope);
+    const missing=[];
+    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
+      if(!value){missing.push(label);continue}
+      el(f,"strong",label);el(f,"p",value);
+    }
+    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
+    el(f,"h3","Indian prices");
+    const prices=record?.prices||[];
+    const priceLines=priceLabels(prices);
+    for(const label of priceLines)el(f,"p",label);
+    if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
+    for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
+    el(f,"h3","Sources");
+
+    if(possible?.sourceError)el(f,"p","Catalog source lookup unavailable.");
+    if(possible?.identitySources?.length){
+      el(f,"p","Catalog spelling only. The listed product and strength are unconfirmed.");
+      for(const source of possible.identitySources)
+        link(f,source.url,possible.name+" · "+source.publisher+" · retrieved "+source.retrieved);
+    }
+    const seen=new Set();
+    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
+    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
+      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
+    }
+}
 function details(row,n,view=null,reading=false){
   active=row;show(row.page-1);cards();
   const alternative=!view&&singleAlternative(row);
@@ -865,7 +952,6 @@ function details(row,n,view=null,reading=false){
   }else if(view||!row.correction||row.selection||row.information){
     const reference=view?{name:view.name,example:view.example,information:view.info}:row.related_reference||alternative&&{information:alternative.info};
     const record=!view&&row.selection?row.product:null;
-    const id=record?.identity||{};
     if(!record&&(row.options?.length||view?.example||row.suggestion_product||reference?.example)){
       el(f,"p","Confirm the exact product below only if the original supports it. Correct the text first if needed.");
     }
@@ -874,32 +960,7 @@ function details(row,n,view=null,reading=false){
     el(f,"h3",view?.catalogSearch?"Catalog search result · compare with the crop":reference?"Catalog reference · prescription match unconfirmed":spellingPreview(row)?"Candidate information · spelling unconfirmed":row.selection?"Your product choice · unverified":"General information · selected facts only");
     if(reference||spellingPreview(row))el(f,"p","Catalog details describe the possible match. Verify all written numbers and units in the image.");
     if(view||alternative||medicineEvidence(row))el(f,"p","Identity confidence unavailable.");
-    if(info.scope)el(f,"p",info.scope);
-    const missing=[];
-    for(const [label,value] of Object.entries({"Brand":id.brand,"Manufacturer":id.manufacturer,"Composition":record?composition({product:record}):info.generic_name,"Strength":id.strength,"Form":id.form,"Release":id.release,"Route":id.route,"Uses":info.uses,"Common side effects":info.common_effects,"Serious side effects":info.serious_effects,"Precautions":info.precautions,"Contraindications":info.contraindications,"Interactions":info.interactions})){
-      if(!value){missing.push(label);continue}
-      el(f,"strong",label);el(f,"p",value);
-    }
-    if(missing.length)el(f,"p","Information unavailable · "+missing.join(", "));
-    el(f,"h3","Indian prices");
-    const prices=record?.prices||[];
-    const priceLines=priceLabels(prices);
-    for(const label of priceLines)el(f,"p",label);
-    if(!priceLines.length){el(f,"p","Current price unavailable");link(f,"https://nppaipdms.gov.in/NPPA/PharmaSahiDaam/searchMedicine","Check Pharma Sahi Daam")}
-    for(const price of prices)link(f,price.source.url,price.category+" · ₹"+price.amount+" / "+price.quantity+" "+price.unit+" · "+price.source.publisher+" · "+price.retrieved);
-    el(f,"h3","Sources");
-    const possible=view||alternative;
-    if(possible?.sourceError)el(f,"p","Catalog source lookup unavailable.");
-    if(possible?.identitySources?.length){
-      el(f,"p","Catalog spelling only. The listed product and strength are unconfirmed.");
-      for(const source of possible.identitySources)
-        link(f,source.url,possible.name+" · "+source.publisher+" · retrieved "+source.retrieved);
-    }
-    const seen=new Set();
-    for(const s of Object.values(record?.sources||{}))if(!seen.has(s.url)){link(f,s.url,s.publisher+" · retrieved "+s.retrieved+" · "+s.revision);seen.add(s.url)}
-    for(const url of new Set([info.information_source,info.name_source].filter(Boolean).flatMap(s=>s.split(" | ")))) {
-      if(URL.canParse(url))link(f,url,"Reference · "+new URL(url).hostname);
-    }
+    referenceDetails(f,record,info,view||alternative);
   }else el(f,"p",row.options.length?"Choose a product only if the original supports it.":"No compatible product for this correction. Information unavailable.");
   if(reading){
     previewRow=row;
@@ -996,9 +1057,9 @@ function details(row,n,view=null,reading=false){
     });
   }
   if(row.kind!=="schedule"){
-    const direction=field(f,"Written instructions · transcribe only what you see","text",row.user_instruction?.text||"");
+    const direction=field(tools,"Written instructions · transcribe only what you see","text",row.user_instruction?.text||"");
     direction.maxLength=256;
-    button(f,"Update instructions",async()=>{
+    button(tools,"Update instructions",async()=>{
       const text=direction.value.trim();
       const checked=text?await lookup("/api/instruction",{text}):null;
       if(text&&!checked)return;
@@ -1070,10 +1131,79 @@ function details(row,n,view=null,reading=false){
   }
 }
 $("save").onclick=async()=>{
-  const reviewed=reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,
+  if(!session.user)return $("accountLink").click();
+  $("save").disabled=true;
+  const reviewed=vision?scans.map(m=>({
+    raw_text:m.name,page:m.page,box:m.box,candidate:m.candidate,status:"review required",
+    versions:m.versions,source:m.box?"vision crop":"vision page",
+    fields:Object.fromEntries(["strength","form","frequency"].filter(k=>m[k]).map(k=>[k,[m[k]]]))
+  })):reviewGroups(items).filter(saveable).map(({item,notes})=>({...item,
     possibleInstructions:notes.map(({box,raw_text,secondary,correction,fields,correctedFrequency})=>({box,raw_text,secondary,correction,frequency:correctedFrequency??fields.frequency}))}));
-  try{await account("save",{items:reviewed,doctor:Number($("doctor").value),issued_on:$("issuedOn").value,consent:true});msg("Saved to your private history.")}catch(e){msg(e.message)}
+  try{await account("save",{items:reviewed,doctor:Number($("doctor").value),issued_on:$("issuedOn").value,consent:true});location.assign("/history")}
+  catch(e){
+    if(e.message.includes("Sign in")){session.user=null;$("accountLink").textContent="Sign in"}
+    msg(e.message);$("save").disabled=false;
+  }
 };
+
+function displayCode(parent,code){
+  el(parent,"h3","Save your recovery code");
+  el(parent,"p","Keep this one-time code somewhere private. You’ll need it if you forget your password.");
+  el(parent,"code",code);
+}
+function authUI(parent,done,mode="login",notice=""){
+  parent.replaceChildren();
+  const register=mode==="register",reset=mode==="reset";
+  const title=register?"Create account":reset?"Reset password":"Sign in";
+  el(parent,"h2",title);
+  if(notice)el(parent,"p",notice);
+  const form=el(parent,"form");
+  const full=register?field(form,"Full name"):null;
+  const username=field(form,"Username");username.autocomplete="username";username.required=true;
+  const code=reset?field(form,"Recovery code"):null;
+  const password=field(form,(reset?"New password":"Password")+" · at least 12 characters","password");
+  password.autocomplete=mode==="login"?"current-password":"new-password";
+  password.required=true;password.minLength=12;
+  const error=el(form,"p");error.setAttribute("role","alert");
+  const submit=el(form,"button",title,"primary");
+  form.onsubmit=async e=>{
+    e.preventDefault();submit.disabled=true;
+    try{
+      const result=await account(mode,{username:username.value,password:password.value,full_name:full?.value,code:code?.value});
+      if(reset)return authUI(parent,done,"login","Password reset. Sign in and create a new recovery code in your profile.");
+      session=await account("me");
+      $("accountLink").textContent=session.user.username;
+      if(register){
+        parent.replaceChildren();displayCode(parent,result.recovery_code);
+        button(parent,"Continue",done);
+      }else done();
+    }catch(err){error.textContent=err.message;submit.disabled=false}
+  };
+  const nav=el(parent,"div","","row");
+  for(const [key,label] of Object.entries({login:"Sign in",register:"Create account",reset:"Forgot password?"}))
+    if(mode!==key)button(nav,label,()=>authUI(parent,done,key)).className="link";
+}
+async function profileUI(root,user){
+  el(root,"h1","My profile");
+  el(root,"p","Signed in as "+user.username+" · These details are optional and private.");
+  const values=await account("profile");
+  const fields={};
+  for(const [key,label,type] of [["full_name","Full name"],["phone","Phone number","tel"],["email","Email","email"],["doctor_details","Doctor details"],["treatment","Treatment name"]])
+    fields[key]=field(root,label,type,values[key]);
+  const actions=el(root,"div","","row");
+  button(actions,"Save profile",async()=>{
+    await account("profile",{save:true,...Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]))});
+    msg("Profile saved.");
+  }).className="primary";
+  button(actions,"Sign out",async()=>{await account("logout");location.assign("/")});
+  const recovery=el(root,"details");el(recovery,"summary","Account recovery");
+  const password=field(recovery,"Current password","password");
+  button(recovery,"Replace recovery code",async()=>{
+    const response=await account("recovery",{password:password.value});
+    recovery.replaceChildren();displayCode(recovery,response.recovery_code);
+  });
+  el(root,"a","Doctor directory").href="/doctors";
+}
 async function init(){
   const path=location.pathname,root=$("other");
   $("home").hidden=path!=="/";root.hidden=path==="/";
@@ -1081,10 +1211,13 @@ async function init(){
   const user=session.user;
   $("adminLink").hidden=user?.role!=="admin";
   if(user)$("accountLink").textContent=user.username;
-  if(path==="/account"){const link=el(root,"a","Doctor profiles");link.href="/doctors"}
+
   if(path==="/"){
     const state=await api("/api/state");
+    vision=state.vision===true;
+    $("settings").hidden=$("localCrop").hidden=vision;
     readiness(state.readiness);
+    if(vision)$("readiness").textContent="AI Scan sends all pages to the configured AI provider. Crop Scan sends only your selection. Use authorized images only.";
     const notice=$("catalogNotice");
     notice.hidden=state.catalog_lookup_version===1;
     if(!notice.hidden)notice.textContent="Older server detected. Restart the Python app and reload before reviewing medicine matches or looking up corrections.";
@@ -1093,39 +1226,22 @@ async function init(){
       if(session.user||!pages.length)return;
       e.preventDefault();
       const d=$("detail"),f=$("facts");f.replaceChildren();$("title").textContent="Keep this review open";
-      const name=field(f,"Username"),password=field(f,"Password · 12 characters minimum","password");
-      const error=el(f,"p");
-      for(const action of ["login","register"])button(f,action==="login"?"Sign in":"Register",async()=>{
-        try{
-          await account(action,{username:name.value,password:password.value});
-          session.user=(await account("me")).user;
-          $("accountLink").textContent=session.user.username;d.close();cards();
-        }catch(err){error.textContent=err.message}
-      });
-      $("back").onclick=()=>d.close();d.onclose=null;d.showModal();
+      authUI(f,()=>{d.close();cards();msg("Signed in. Choose Save and exit to keep this review.")});
+      $("back").onclick=()=>d.close();d.onclose=()=>f.replaceChildren();d.showModal();
     };
     for(const d of session.doctors)el($("doctor"),"option",d.name+" · "+d.clinic).value=d.id;
     cards();return;
   }
   if(path==="/account"){
-    el(root,"h1","Account");
-    if(user){
-      el(root,"p","Signed in as "+user.username);
-      button(root,"Sign out",async()=>{await account("logout");location.assign("/")});
-    }else{
-      const name=field(root,"Username"),password=field(root,"Password · at least 12 characters","password");
-      const group=el(root,"div","","row");
-      for(const action of ["login","register"])button(group,action==="login"?"Sign in":"Register",async()=>{
-        await account(action,{username:name.value,password:password.value});location.assign("/");
-      });
-    }
+    if(user)await profileUI(root,user);
+    else authUI(root,()=>location.assign("/"));
   }else if(path==="/doctors"){
     el(root,"h1","Doctor directory");
     el(root,"p","Local records only. No prescriptions or inferred identities are listed.");
     for(const d of session.doctors){const block=el(root,"article");el(block,"strong",d.name);el(block,"p",[d.specialization,d.clinic].filter(Boolean).join(" · "))}
   }else if(path==="/history"){
     el(root,"h1","Saved readings");
-    if(!user){el(root,"p","Sign in to view your history.");return}
+    if(!user){authUI(root,()=>location.reload());return}
     const {records}=await account("history");
     if(!records.length)el(root,"p","You have no saved readings.");
     for(const r of records){
@@ -1139,6 +1255,10 @@ async function init(){
         for(const note of e.possibleInstructions||[])el(block,"p","Possible instructions · unverified OCR · "+(note.raw_text||"Unreadable"));
         el(block,"p","Page "+e.page+" · "+(e.raw_text||"Unreadable")+" · "+e.status);
         for(const change of i.changes)el(block,"p","User correction · "+change.label+" · "+change.created+" UTC");
+        if(e.source?.startsWith("vision ")){
+          el(block,"p",["strength","form","frequency"].flatMap(k=>e.fields[k]||[]).join(" · "));
+          continue;
+        }
         const name=field(block,"Correct this reading");
         button(block,"Record correction",async()=>{await account("correct",{id:i.id,label:name.value});location.reload()});
       }

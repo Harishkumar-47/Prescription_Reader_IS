@@ -79,6 +79,7 @@ class Application:
         return {
             "catalog_names":sorted(names,key=str.casefold),
             "model_available": self.model_available,
+            "vision": hasattr(self.recognizer,"extract_medicines"),
             "readiness": self.workspace.readiness(),
             "catalog_lookup_version": 1,
             "missing_dependencies": self.missing_dependencies() + ([] if importlib.util.find_spec("rapidfuzz") else ["rapidfuzz"]),

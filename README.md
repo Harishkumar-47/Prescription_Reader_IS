@@ -7,7 +7,7 @@ The existing stack remains **Python http.server**, **SQLite**, **PyTorch + Trans
 Use a current desktop browser. Install Linux Poppler (pdfinfo, pdftoppm, pdftotext) and util-linux (prlimit) for local PDF rendering. Use JPEG, PNG, WebP or an unlocked PDF, up to 8 MiB per file, 16 megapixels per image and six pages total. Camera capture depends on the device file picker. No upload is sent to a third party. The word recognizer is experimental for Latin-script text only.
 
 1. Choose files, drop, paste or use the camera. Check the preview and rotate if necessary.
-2. **Analyze Prescription** tries the optional detector, then proposes dark text lines if no detector boxes are available. Expect extra regions and misses. Add a region manually by dragging on the preview or editing pixel coordinates.
+2. **AI Scan** tries the optional detector, then proposes dark text lines if no detector boxes are available. Expect extra regions and misses. Add a region manually by dragging on the preview or editing pixel coordinates.
 3. Each crop runs through local TrOCR. A PDF layer is checked for agreement with rendered OCR inside the region. It cannot supply a medicine or instruction independently. Only literal, same-line instruction patterns are shown. Review all abbreviations.
 4. Select a candidate to highlight the crop and view source-backed details. Correct the text or recrop it. The system does not confirm a medicine, choose a formulation from a family name, or calculate a patient dose. Prices are unavailable unless a reviewed pack observation exists.
 
@@ -80,7 +80,7 @@ cd Prescription_Reader_IS && git switch develop
 
 Two independent changes raise end-to-end "find the medicine" accuracy. Use either or both.
 
-**1. Vision OCR engine.** The local TrOCR checkpoint is weak on real doctor handwriting. A modern hosted vision model reads it far better, needs no GPU or local weights, and runs on any machine. It is a drop-in for the recognizer, so the detector, matcher, catalog and UI are unchanged. It is **off by default** because, unlike every other engine here, it **sends the cropped region to a third-party API**. Do not enable it for prescriptions whose patient details must stay on the machine. See [sources](docs/sources.md) for the data-handling note.
+**1. Vision OCR engine.** Hosted vision is optional. In this mode AI Scan sends all pages to the configured third-party API. Crop Scan sends the selected region, which defaults to the whole preview until you drag a smaller box. Use only authorized, de-identified inputs. For private material use a local checkpoint with hosted vision disabled.
 
 ```bash
 # FREE — Google AI Studio key (https://aistudio.google.com/apikey), no card, no GPU.
@@ -102,7 +102,7 @@ The free Gemini tier has rate limits (check [the pricing page](https://ai.google
 
 The reading is still an unconfirmed possibility, reviewed exactly like a local reading. No clinical claim is made.
 
-**Find all medicines (whole-page scan).** With the vision engine on, the **Find all medicines (AI)** button reads the *entire page at once* and returns the medicine list, instead of detecting and reading one region at a time. Dense clinic forms and multi-prescription daybook pages defeat the region detector (it boxes the header or a whole block instead of each drug line), so the per-region flow matches nothing; reading the page as a whole recovers every name the way a person scanning the sheet would. Each extracted name is run through the same catalog resolver, so matches show the generic and a price link; unmatched names (for example non-Indian brands) are still listed with their written dose. Every line stays an unverified reading to check against the page. One API call per page.
+**Two scan modes.** Choose Upload prescription or Open camera. After preview, AI Scan reads all pages sequentially. For Crop Scan drag around one entry, then choose Scan selection. A successful hosted crop replaces the displayed report. A failed scan keeps previous readings and displays an error. Check the page for missed entries. Click a medicine for its reported form, strength, instructions and any available sourced reference details. The API transcribes the document. Only local references supply clinical facts and prices. A matching catalog name alone cannot establish a formulation. Unclear readings can be recropped without typing a medicine name.
 
 **2. Expanded medicine catalog.** The curated `data/medicines.csv` holds only ~80 names, so most real medicines abstain even when read correctly. `scripts/expand_catalog.py` downloads the MIT-licensed [Indian Medicine Dataset](https://github.com/junioralive/Indian-Medicine-Dataset) (~250,000 products) and writes `data/india_medicines.csv` (git-ignored). On the next start `app.py` merges it with the curated list (curated entries win on a name clash). Only names and a clean single-salt alias are kept; strengths, prices and all clinical fields are dropped. A name match stays a possibility to confirm.
 
@@ -126,7 +126,10 @@ Matching and lookup use the merged catalog but never run during the raw reading,
 
 ## Private history and administration
 
-Use /account to register or sign in before reading if you want to opt into text history. Leaving the reader clears unsaved work. /history lists the owner's saved items and corrections. Delete a record to remove its items and correction history. The local /doctors directory never lists patient records. Old prediction images and records remain on disk. Public review and training-export endpoints are disabled. No history or correction grants training permission.
+Register or sign in at /account or from the reader. Use Save and exit to store text privately and open /history. Guests can sign in without losing the preview, then choose Save and exit again. New prescription clears the current review without saving.
+
+Save the single-use recovery code shown during registration. Existing users can issue one from their profile with their current password. Forgot password requires the username and code. Reset invalidates existing sessions and consumes the code, so issue a new code after signing back in. There is no email or SMS reset. Profile fields for full name, phone, email, doctor details and treatment name are optional. They stay in local SQLite and are excluded from scan requests.
+ Leaving the reader clears unsaved work. /history lists the owner's saved items and corrections. Delete a record to remove its items and correction history. The local /doctors directory never lists patient records. Old prediction images and records remain on disk. Public review and training-export endpoints are disabled. No history or correction grants training permission.
 
 Only the machine operator can promote an existing account. Run this from the app directory. Promotion signs the account out. Sign back in to use /admin to maintain local doctors or enable and disable curated products and sources.
 
@@ -404,7 +407,7 @@ cannot output digits and must not be used for strength or scheduling.
 
 ### Reader workspace
 
-Use **Analyze Prescription** for page proposals or **Select region** when
+Use **AI Scan** for page proposals or **Crop Scan** when
 you want to control the crop. The preview can rotate, zoom and scroll.
 On phones, switch between **Preview** and **Results**. Review the
 numbered items and open a card to inspect its original text, instructions
@@ -424,7 +427,7 @@ resume, artifact checks, and seeded page sampling.
 
 ### Review rehearsal
 
-See [the browser evidence and rehearsal instructions](docs/submission.md). Use **Read single crop** on one word or entry. The reader automatically rechecks eligible unresolved single-name crops after the first pass. It compares a padded contrast copy with three-beam decoding and searches the local catalog. The original remains visible. This costs another inference per eligible crop. **Recheck handwriting** is also available on a result that looks wrong. Cancel stops the queue and keeps completed readings.
+See [the browser evidence and rehearsal instructions](docs/submission.md). For local recognition choose **Crop Scan** and **Scan selection** on one word or entry. The reader automatically rechecks eligible unresolved single-name crops after the first pass. It compares a padded contrast copy with three-beam decoding and searches the local catalog. The original remains visible. This costs another inference per eligible crop. **Recheck handwriting** is also available on a result that looks wrong. Cancel stops the queue and keeps completed readings.
 
 A second reading from the same checkpoint is correlated evidence. A catalog spelling is only a possibility. A conflict, an unreadable number, a token limit or an unavailable model cannot be repaired by a web search. No image or OCR text is sent to an external search engine. The drawer links to available sources. **Optional review tools** contains manual correction and catalog browsing. Neither is required for rechecking. No product is selected automatically and there is no calibrated identity percentage.
 
