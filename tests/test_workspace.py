@@ -1100,6 +1100,28 @@ def test_vision_details_require_compatible_catalog_evidence(app):
     assert all(not m["product"] and not m["information"] for m in (ointment,uncertain,strength))
 
 
+def test_assistant_validates_input_and_passes_guardrails(app):
+    captured={}
+    app.recognizer.chat=lambda system,user,max_tokens=500:(captured.update(system=system,user=user) or "Paracetamol relieves pain. General information, not medical advice.")
+    # Empty and over-long questions are refused before any model call.
+    for bad in ("","   ","x"*501):
+        with pytest.raises(ValueError):
+            app.workspace.dispatch("/api/assistant",{"question":bad},"")
+    result=app.workspace.dispatch("/api/assistant",
+        {"question":"what is this for?","medicines":[{"name":"Dolo","strength":"650mg","form":"tablet"}]},"")
+    assert "not medical advice" in result["answer"]
+    assert "UNTRUSTED" in captured["system"] and "personalised medical advice" in captured["system"]
+    assert "Dolo" in captured["user"] and "what is this for?" in captured["user"]
+
+
+def test_assistant_needs_the_vision_engine(app):
+    # The default stub recognizer has no chat(); the endpoint must refuse clearly.
+    if hasattr(app.recognizer,"chat"):
+        del app.recognizer.chat
+    with pytest.raises(ValueError):
+        app.workspace.dispatch("/api/assistant",{"question":"hi"},"")
+
+
 def test_vision_bulk_form_name_is_not_a_monograph(app):
     app.matcher.names["example 25mg capsule"]="Example 25mg Capsule"
     entry=dict(name="Example",strength="25mg",form="capsule",uncertain=False)

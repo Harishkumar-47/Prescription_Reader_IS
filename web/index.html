@@ -53,7 +53,11 @@
 </section>
 <details id="secondaryArea" hidden><summary>Other text and instructions</summary>
 <div id="secondaryRows"></div></details><button id="undo" hidden>Undo last exclusion</button>
-</div><div id="saveArea" hidden>
+</div><section id="assistantArea" hidden><h3>Ask about these medicines</h3>
+<p class="note">General information only, not medical advice. Readings may be wrong — confirm with your pharmacist or doctor.</p>
+<div id="assistantLog" aria-live="polite"></div>
+<div class="row"><input id="assistantInput" maxlength="500" placeholder="e.g. What is this medicine commonly used for?" aria-label="Ask about these medicines"><button id="assistantSend" class="primary">Ask</button></div>
+</section><div id="saveArea" hidden>
 <details><summary>Optional visit details</summary><label>Doctor<select id="doctor"><option value="">No doctor selected</option></select></label>
 <label>Issue date<input type="date" id="issuedOn"></label></details>
 <p>Save readings to private history without images.</p><button class="primary" id="save">Save and exit</button></div>

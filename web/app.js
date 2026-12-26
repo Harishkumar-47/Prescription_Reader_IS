@@ -143,6 +143,7 @@ async function load(files){
     showMobileView("preview");reviewToggled=false;
     $("secondaryArea").open=false;revision++;$("unmatched").hidden=true;$("allLines").checked=false;scans=[];excluded=[];pages=[];items=[];index=0;active=selection=editing=anchor=null;
     $("pageScanArea").hidden=true;$("pageScan").replaceChildren();
+    $("assistantArea").hidden=true;$("assistantLog").replaceChildren();
     $("detail").close();$("workspace").hidden=$("crop").hidden=true;
     $("drop").hidden=false;$("replace").hidden=true;$("doctor").value="";$("issuedOn").value="";cards();
     $("files").value=$("camera").value="";
@@ -415,6 +416,21 @@ $("read").onclick=()=>vision?scanVision({...selection}):work(async signal=>{
 });
 $("analyze").onclick=()=>vision?scanVision():analyze();
 $("scanSelection").onclick=()=>analyze({page:index,box:{...selection}});
+function askAssistant(){return work(async signal=>{
+  const input=$("assistantInput"),question=input.value.trim();
+  if(!question)return;
+  const log=$("assistantLog");
+  el(log,"p","You · "+question,"assistant-q");
+  const pending=el(log,"p","Thinking…","assistant-a");
+  input.value="";
+  const medicines=scans.map(m=>({name:m.name,strength:m.strength,form:m.form,frequency:m.frequency}));
+  try{
+    const result=await api("/api/assistant",{question,medicines},signal);
+    pending.textContent="Assistant · "+result.answer;
+  }catch(e){pending.textContent="Assistant · "+e.message;}
+});}
+$("assistantSend").onclick=askAssistant;
+$("assistantInput").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();askAssistant();}};
 
 function scanVision(box=null){
   const targets=box?[index]:pages.map((_,i)=>i);
@@ -494,7 +510,7 @@ function showVisionUses(card,medicine,local){
 
 function visionCards(){
   const list=$("pageScan");list.replaceChildren();
-  $("pageScanArea").hidden=$("saveArea").hidden=!scans.length;
+  $("pageScanArea").hidden=$("saveArea").hidden=$("assistantArea").hidden=!scans.length;
   $("empty").hidden=!!scans.length;
   $("resultCount").textContent=scans.length?scans.length+" to review · Select a name for details":"";
   for(const m of scans){
