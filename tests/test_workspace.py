@@ -1087,11 +1087,39 @@ def test_vision_details_require_compatible_catalog_evidence(app):
         entry,dict(entry,form="ointment"),dict(entry,uncertain=True),dict(entry,strength="501 mg")]
     assert app.state()["vision"]
     result=app.workspace.dispatch("/api/scan-page",{"image":pages.encoded(example())},"")
-    first,*others=result["medicines"]
+    first,ointment,uncertain,strength=result["medicines"]
     assert first["product"]["identity"]["id"]=="in-crocin-650"
     assert first["frequency"]=="1-0-1"
-    assert "invented" not in str(result) and "fictional" not in str(result)
-    assert all(not m["product"] and not m["information"] for m in others)
+    # Generated text is kept separate: it never pollutes the sourced fields.
+    for m in result["medicines"]:
+        assert "invented" not in str(m["information"]) and "fictional" not in str(m["product"])
+    # Every medicine carries the generated details (shown labelled as unverified);
+    # the model, not this code, leaves them empty for names it cannot read.
+    for m in result["medicines"]:
+        assert m["generated"]=={"uses":"invented","side_effects":"fictional"}
+    assert all(not m["product"] and not m["information"] for m in (ointment,uncertain,strength))
+
+
+def test_assistant_validates_input_and_passes_guardrails(app):
+    captured={}
+    app.recognizer.chat=lambda system,user,max_tokens=500:(captured.update(system=system,user=user) or "Paracetamol relieves pain. General information, not medical advice.")
+    # Empty and over-long questions are refused before any model call.
+    for bad in ("","   ","x"*501):
+        with pytest.raises(ValueError):
+            app.workspace.dispatch("/api/assistant",{"question":bad},"")
+    result=app.workspace.dispatch("/api/assistant",
+        {"question":"what is this for?","medicines":[{"name":"Dolo","strength":"650mg","form":"tablet"}]},"")
+    assert "not medical advice" in result["answer"]
+    assert "UNTRUSTED" in captured["system"] and "personalised medical advice" in captured["system"]
+    assert "Dolo" in captured["user"] and "what is this for?" in captured["user"]
+
+
+def test_assistant_needs_the_vision_engine(app):
+    # The default stub recognizer has no chat(); the endpoint must refuse clearly.
+    if hasattr(app.recognizer,"chat"):
+        del app.recognizer.chat
+    with pytest.raises(ValueError):
+        app.workspace.dispatch("/api/assistant",{"question":"hi"},"")
 
 
 def test_vision_bulk_form_name_is_not_a_monograph(app):

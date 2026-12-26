@@ -56,8 +56,15 @@ EXTRACT_PROMPT = (
     "\"uncertain\" (true if the name is only partly legible).\n"
     "Transcribe name, strength, form and frequency EXACTLY as written; keep original "
     "spelling; do NOT invent medicines, strengths or doses that are not on the page.\n"
+    "Also add, from your own general knowledge (NOT read from the image), these keys for "
+    "EVERY medicine whose name you can read: \"composition\" (likely active ingredients), "
+    "\"uses\" (what it is commonly used for), \"side_effects\" (common ones), \"precautions\". "
+    "Give your best general understanding even for less common brands; it is shown to the user "
+    "clearly labelled as unverified AI information, so a reasonable best effort is wanted. "
+    "Only leave the four \"\" when the name is too garbled to read (uncertain true). Never "
+    "invent what is written on the page, but you may infer typical drug information from the name.\n"
     "Exclude doctor and patient details, headers, footers and standalone instructions. "
-    "If nothing is legibly a medicine, reply with []. Do not provide medical advice or drug information."
+    "If nothing is legibly a medicine, reply with []."
 )
 # Long edge sent to the model. The models downscale anyway; capping here keeps
 # the request small and the token cost predictable without losing legibility.
@@ -150,17 +157,47 @@ class VisionRecognizer:
             request = self._openai_request(b64, media_type, prompt, max_tokens)
         else:
             raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use gemini, anthropic or openai.")
+        return self._extract_text(self._send(request))
+
+    def _send(self, request):
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.loads(response.read())
+                return json.loads(response.read())
         except urllib.error.HTTPError as exc:
             # Never echo the response body: it can repeat request data.
-            raise RuntimeError(f"Vision OCR request was rejected (HTTP {exc.code}). Check the API key and model name.") from None
+            raise RuntimeError(f"AI request was rejected (HTTP {exc.code}). Check the API key and model name.") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise RuntimeError("Could not reach the vision OCR service. Check the network connection.") from exc
+            raise RuntimeError("Could not reach the AI service. Check the network connection.") from exc
         except ValueError as exc:
-            raise RuntimeError("The vision OCR service returned an unreadable response.") from exc
-        return self._extract_text(body)
+            raise RuntimeError("The AI service returned an unreadable response.") from exc
+
+    def chat(self, system, user, max_tokens=500):
+        """Text-only, guard-railed Q&A. The caller builds system and user text."""
+        if self.provider == "anthropic":
+            payload = {"model": self.model, "max_tokens": max_tokens, "system": system,
+                       "messages": [{"role": "user", "content": user}]}
+            request = urllib.request.Request(
+                os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com") + "/v1/messages",
+                data=json.dumps(payload).encode(),
+                headers={"content-type": "application/json", "x-api-key": self._key("ANTHROPIC_API_KEY"),
+                         "anthropic-version": "2023-06-01"}, method="POST")
+        elif self.provider in ("openai", "gemini"):
+            base, key = self._openai_endpoint()
+            payload = {"model": self.model, "max_tokens": max_tokens,
+                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+            request = urllib.request.Request(
+                base + "/chat/completions", data=json.dumps(payload).encode(),
+                headers={"content-type": "application/json", "authorization": "Bearer " + key}, method="POST")
+        else:
+            raise RuntimeError(f"Unknown vision provider '{self.provider}'. Use gemini, anthropic or openai.")
+        return self._extract_text(self._send(request))
+
+    def _openai_endpoint(self):
+        if self.provider == "gemini":
+            return (os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/"),
+                    self._key("GEMINI_API_KEY", "GOOGLE_API_KEY"))
+        return (os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
+                self._key("OPENAI_API_KEY"))
 
     def _key(self, *names):
         for name in names:
@@ -203,12 +240,7 @@ class VisionRecognizer:
                 ],
             }],
         }
-        if self.provider == "gemini":
-            base = os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
-            key = self._key("GEMINI_API_KEY", "GOOGLE_API_KEY")
-        else:
-            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-            key = self._key("OPENAI_API_KEY")
+        base, key = self._openai_endpoint()
         return urllib.request.Request(
             base + "/chat/completions",
             data=json.dumps(payload).encode(),
