@@ -56,8 +56,13 @@ EXTRACT_PROMPT = (
     "\"uncertain\" (true if the name is only partly legible).\n"
     "Transcribe name, strength, form and frequency EXACTLY as written; keep original "
     "spelling; do NOT invent medicines, strengths or doses that are not on the page.\n"
+    "Also add, from your own general knowledge of the named medicine (NOT read from the "
+    "image), these keys when you recognise the name, else \"\": \"composition\" (active "
+    "ingredients), \"uses\" (what it is commonly used for), \"side_effects\" (common ones), "
+    "\"precautions\". Leave all four \"\" when the name is uncertain or you do not recognise it; "
+    "never guess.\n"
     "Exclude doctor and patient details, headers, footers and standalone instructions. "
-    "If nothing is legibly a medicine, reply with []. Do not provide medical advice or drug information."
+    "If nothing is legibly a medicine, reply with []."
 )
 # Long edge sent to the model. The models downscale anyway; capping here keeps
 # the request small and the token cost predictable without losing legibility.

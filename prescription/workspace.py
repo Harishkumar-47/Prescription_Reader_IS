@@ -291,6 +291,9 @@ class Workspace:
             # Never use generated monographs. Keep visible formulation constraints
             # in the lookup and preserve the original transcription separately.
             observed={key:med.get(key,"") for key in ("name","strength","form","frequency")}
+            # AI-generated, unverified: shown only as a clearly-labelled fallback
+            # in the UI when no sourced reference exists, never as a monograph.
+            generated={k:med[k] for k in ("composition","uses","side_effects","precautions") if med.get(k)}
             raw=" ".join(observed[k] for k in ("name","strength","form") if observed[k])
             row=catalog.resolve(self.app.store,self.app.matcher,raw)
             uncertain=med.get("uncertain") is not False
@@ -306,7 +309,8 @@ class Workspace:
                               "status":"needs review" if uncertain else row["status"],
                               "candidate":candidate or row.get("suggestion"),
                               "information":row.get("information") if supported else None,
-                              "product":row.get("product") if supported else None})
+                              "product":row.get("product") if supported else None,
+                              "generated":generated if generated and not supported and not uncertain else None})
         return {"medicines":medicines,"review_required":True,
                 "versions":dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness())}
 

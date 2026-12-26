@@ -1087,11 +1087,19 @@ def test_vision_details_require_compatible_catalog_evidence(app):
         entry,dict(entry,form="ointment"),dict(entry,uncertain=True),dict(entry,strength="501 mg")]
     assert app.state()["vision"]
     result=app.workspace.dispatch("/api/scan-page",{"image":pages.encoded(example())},"")
-    first,*others=result["medicines"]
+    first,ointment,uncertain,strength=result["medicines"]
     assert first["product"]["identity"]["id"]=="in-crocin-650"
     assert first["frequency"]=="1-0-1"
-    assert "invented" not in str(result) and "fictional" not in str(result)
-    assert all(not m["product"] and not m["information"] for m in others)
+    # Generated text never pollutes the sourced fields, for any reading.
+    for m in result["medicines"]:
+        assert "invented" not in str(m["information"]) and "fictional" not in str(m["product"])
+    # A confident match shows the sourced record, not the generated fallback.
+    assert first["generated"] is None
+    # An unclear reading suppresses the generated fallback (wrong name = wrong details).
+    assert uncertain["generated"] is None
+    # A legible but uncatalogued reading carries generated text as a labelled fallback only.
+    assert ointment["generated"]=={"uses":"invented","side_effects":"fictional"}
+    assert all(not m["product"] and not m["information"] for m in (ointment,uncertain,strength))
 
 
 def test_vision_bulk_form_name_is_not_a_monograph(app):
