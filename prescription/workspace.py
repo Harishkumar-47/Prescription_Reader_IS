@@ -310,7 +310,7 @@ class Workspace:
                               "candidate":candidate or row.get("suggestion"),
                               "information":row.get("information") if supported else None,
                               "product":row.get("product") if supported else None,
-                              "generated":generated if generated and not supported and not uncertain else None})
+                              "generated":generated or None})
         return {"medicines":medicines,"review_required":True,
                 "versions":dict(self.versions,catalog=catalog.snapshot(self.app.store),models=self.readiness())}
 

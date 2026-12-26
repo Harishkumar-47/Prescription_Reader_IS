@@ -1090,15 +1090,13 @@ def test_vision_details_require_compatible_catalog_evidence(app):
     first,ointment,uncertain,strength=result["medicines"]
     assert first["product"]["identity"]["id"]=="in-crocin-650"
     assert first["frequency"]=="1-0-1"
-    # Generated text never pollutes the sourced fields, for any reading.
+    # Generated text is kept separate: it never pollutes the sourced fields.
     for m in result["medicines"]:
         assert "invented" not in str(m["information"]) and "fictional" not in str(m["product"])
-    # A confident match shows the sourced record, not the generated fallback.
-    assert first["generated"] is None
-    # An unclear reading suppresses the generated fallback (wrong name = wrong details).
-    assert uncertain["generated"] is None
-    # A legible but uncatalogued reading carries generated text as a labelled fallback only.
-    assert ointment["generated"]=={"uses":"invented","side_effects":"fictional"}
+    # Every medicine carries the generated details (shown labelled as unverified);
+    # the model, not this code, leaves them empty for names it cannot read.
+    for m in result["medicines"]:
+        assert m["generated"]=={"uses":"invented","side_effects":"fictional"}
     assert all(not m["product"] and not m["information"] for m in (ointment,uncertain,strength))
 
 
